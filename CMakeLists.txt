@@ -59,6 +59,12 @@ if(NOT _gbarecomp_host_window_h MATCHES "set_gamepad_enabled")
         "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
         "../patches/gbarecomp/0003-host-window-gamepad-switch.patch (see patches/README.md)")
 endif()
+file(READ "${GBARECOMP_ROOT}/src/gba/gba_ppu.cpp" _gbarecomp_ppu_cpp)
+if(NOT _gbarecomp_ppu_cpp MATCHES "no_candidate")
+    message(FATAL_ERROR
+        "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
+        "../patches/gbarecomp/0005-ppu-wide-candidate-init.patch (see patches/README.md)")
+endif()
 add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
 
 # ── Generated cartridge code (local only, derived from the player's ROM) ──

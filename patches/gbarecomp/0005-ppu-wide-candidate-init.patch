@@ -1,0 +1,69 @@
+From: Jesús <jesus33050@gmail.com>
+Subject: [PATCH] ppu: initialize only the used columns of the wide compositor
+
+render_scanline_wide keeps two candidate arrays, top and second, sized to
+GbaPpu::kMaxRenderWidth (1280). PixelCandidate has default member
+initializers, so every scanline constructs all 2 x 1280 entries - 30 KB of
+stores at 12 bytes each (the scanline-HLE build) - while only the first out_w
+columns are ever used (284 for a 16:9 view).
+
+Drop the initializers and set second[x] in the loop that already fills top[x]
+with the backdrop. Every access to either array is bounded by out_w: the
+backdrop loop, the BG loops, the screen overlay, both OBJ paths and the final
+composition. Local candidates already assign all their members before use.
+The arrays keep their size and the output is unchanged. The native
+240-column renderer is not touched.
+
+---
+diff --git a/src/gba/gba_ppu.cpp b/src/gba/gba_ppu.cpp
+index c0bed33..55576d4 100644
+--- a/src/gba/gba_ppu.cpp
++++ b/src/gba/gba_ppu.cpp
+@@ -1379,16 +1379,21 @@ void render_scanline_wide(uint8_t* rgb, int y, uint16_t dispcnt,
+     }
+     if (dispcnt & 0x0080u) { std::memset(row, 0xFF, out_w * 3); return; }
+ 
++    // No default member initializers: top[] and second[] below hold
++    // kMaxRenderWidth entries, a scanline uses only the first out_w, and
++    // initializing both whole arrays on every line was a measurable cost. The
++    // backdrop loop sets those out_w entries; every other candidate assigns all
++    // its members before it is read or copied.
+     struct PixelCandidate {
+ #if !defined(GBARECOMP_SCANLINE_HLE)
+-        uint8_t rgb[3] = {0, 0, 0};
++        uint8_t rgb[3];
+ #endif
+-        uint16_t color = 0;
+-        int key = 0x7FFFFFFF;
+-        uint8_t layer = 5;
+-        bool target1 = false;
+-        bool target2 = false;
+-        bool valid = false;
++        uint16_t color;
++        int key;
++        uint8_t layer;
++        bool target1;
++        bool target2;
++        bool valid;
+     };
+ 
+     const bool win0_en   = (dispcnt & 0x2000u) != 0;
+@@ -1492,6 +1497,10 @@ void render_scanline_wide(uint8_t* rgb, int y, uint16_t dispcnt,
+ 
+     PixelCandidate top[GbaPpu::kMaxRenderWidth];
+     PixelCandidate second[GbaPpu::kMaxRenderWidth];
++    // What `second` holds in a column until a layer claims it.
++    PixelCandidate no_candidate{};
++    no_candidate.key = 0x7FFFFFFF;
++    no_candidate.layer = 5;
+     const uint16_t backdrop_color = load_u16_le(&pal[0]);
+ #if !defined(GBARECOMP_SCANLINE_HLE)
+     uint8_t backdrop_rgb[3];
+@@ -1509,6 +1518,7 @@ void render_scanline_wide(uint8_t* rgb, int y, uint16_t dispcnt,
+         top[x].target1 = blend_enabled(x) && ((first_targets & (1u << 5)) != 0);
+         top[x].target2 = (second_targets & (1u << 5)) != 0;
+         top[x].valid = true;
++        second[x] = no_candidate;
+     }
+     auto submit = [&](uint32_t x, uint16_t color, int key, uint8_t layer,
+                       bool target1, bool target2) {

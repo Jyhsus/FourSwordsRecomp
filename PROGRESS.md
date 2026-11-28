@@ -4,7 +4,7 @@
 
 Milestones, pending work, known problems and unverified results. It links to the
 evidence in [docs/DESIGN.md](docs/DESIGN.md) and does not repeat it. Branch,
-commits and tags: ask Git. Last reviewed: 25 Nov 2026.
+commits and tags: ask Git. Last reviewed: 27 Nov 2026.
 
 ## Milestones
 
@@ -29,6 +29,7 @@ commits and tags: ask Git. Last reviewed: 25 Nov 2026.
 - Online play never writes a player's `.sav` (upstream runner); progress made online is lost (DESIGN §10).
 - Controller buttons are fixed to SDL's standard layout. The Local page keeps each player's controller between runs by position, not by device (DESIGN §10).
 - Area-entry iris in 16:9: margins open row by row; alternatives not chosen (DESIGN §11).
+- Next task (maintainer, 26 Nov 2026): performance with four players (DESIGN §10, §11). First optimization done and measured the same day (patch 0005, about 1 ms less per 16:9 frame; DESIGN §10); 16:9 still misses full speed by about 2.3 ms. p99, peaks and stalls compared on 27 Nov 2026: nothing worse (DESIGN §10). Pending: the impact of Parsec and recording, and any further optimization (each needs the maintainer's approval).
 - Widescreen: a sprite 64 pixels wide may appear late on the left; whether the game creates or removes objects by distance inside the margins is unknown (DESIGN §11).
 
 ## Known problems
@@ -49,6 +50,8 @@ commits and tags: ask Git. Last reviewed: 25 Nov 2026.
 - Local page settings kept between runs: manual checks passed on 25 Nov 2026 (see Known problems for argument priority). Not checked: controller positions with several controllers, a computer restart, `--local-keyboard` and `--local-view` in the launcher flow; no test covers the wiring in `src/main.cpp` or an older file surviving a failed write. Limits seen in review, not run, are listed in DESIGN §10.
 - The testers' controller-order explanation (device order differing from the pads' player lights) is the likely cause, not confirmed (DESIGN §10).
 - Widescreen: a boss fight, a stage finished by play, a HUD with more hearts or a longer rupee count, play with people, slower machines; "P1 is down!" not seen (DESIGN §11).
+- Patch 0005 (27 Nov 2026): isolated slow frames in single passes are unexplained, in both builds (largest 35.9 ms old, 34.0 ms new); the 0.15–0.29 ms higher mean in 3:2 between the instrumented builds is not explained (not seen between the normal executables on 26 Nov); timings and in-game checks come from a tree with the unpublished engine patch 0004 also applied; the committed stack without it was built and checked on 27 Nov 2026 (tests, scenes, random states, windowless replays), not timed or run in a window; Parsec and recording not measured (DESIGN §10).
+- The session state hash differs between the 3:2 and 16:9 views, also before patch 0005; the likely cause (the saved state holds each GBA's picture, not drawn in 16:9) is not confirmed (26 Nov 2026).
 - Link's shadow blink on a 144 Hz monitor, and 60/120 Hz desktop modes: untested (DESIGN §10, [PLAYTEST](docs/PLAYTEST.md) §7).
 
 ## Discrepancies kept (not resolved)
@@ -59,6 +62,7 @@ Values below are as each document states them, with its date. None has been re-m
 - `aot_scan` memory: about 20 GB, ~490k functions (earlier CLAUDE.md) vs "more than 6 GB" (DESIGN §1).
 - Regeneration time: about 1 min (earlier CLAUDE.md, DESIGN §2) vs about 2 min (README).
 - Performance, four GBAs on the dev machine: about 11 ms in 3:2 and about 14 ms in 16:9 (earlier CLAUDE.md) vs 11.88 and 15.68 ms (DESIGN §10 table) vs 12.0 and 15.2 ms (DESIGN §11, probe without window).
+- Four players in 16:9: 17.89 ms, about 93 % of full speed (DESIGN §10 table and text, undated, soak scripts) vs 20.20 ms in stage play before patch 0005 and 19.07 ms after it (DESIGN §10, 26 Nov 2026, another script).
 - README *Status* table still shows M3 as planned (📋) and 1,537 functions, while DESIGN §9 records M3 as done (23 Oct 2026).
 - README Windows steps mention "~2 min" and VS 2022/2026; the earlier build recipe was verified with VS 2026 only.
 - English and Spanish DESIGN differ in length (1,104 vs 1,175 lines); equivalence not checked.

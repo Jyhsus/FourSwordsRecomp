@@ -21,6 +21,10 @@ saves/
 generated/*
 !generated/README.md
 
+# ── Local-only work and evidence: never commit or distribute ─────────
+# It holds material derived from the game, test executables included.
+/local/
+
 # ── Build output ──────────────────────────────────────────────────────
 build/
 build-*/

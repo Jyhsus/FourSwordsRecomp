@@ -804,6 +804,88 @@ docs/PLAYTEST.md**).** Without people:
   frames now and then shown late. Four players should use 3:2 (the Local
   page warns).
 
+* **Four players, first optimization (26 Nov 2026).** Measured on the real
+  executable: 7,800 frames of a fixed four-guest script, 1920×1080
+  borderless, muted, vsync off, same machine, executable run from the system
+  drive. Emulating the four GBAs on one thread was 88–90 % of the work, and
+  16:9 lost its time composing the 284-column pictures (6.9 of 21.4 ms of a
+  sampled stage-play frame). Patch 0005 stops initializing two 1,280-entry
+  arrays on every scanline. Previous and new executable, alternated, mean work
+  per frame of three passes each:
+
+  | Frames | Segment | 3:2 before → after | 16:9 before → after |
+  |---|---|---|---|
+  | 601–2400 | lobby and stage start | 11.21 → 11.30 ms | 14.60 → 13.66 ms |
+  | 2401–5400 | stage play | 15.62 → 15.65 ms | 20.20 → 19.07 ms |
+  | 5401–6600 | item menu open | 15.19 → 15.26 ms | 19.99 → 19.06 ms |
+  | 6601–7200 | stage play, 600 frames | 15.69 → 15.64 ms | 20.21 → 19.58 ms |
+
+  Frames 7,201–7,800 have no block in the session log and are not in the table.
+  Four players in 16:9 still miss full speed: 2,992 of 3,000 stage-play frames
+  over 16.74 ms (3,000 before), about 2.3 ms short on average (roughly 88 % of
+  full speed, estimated from the work time). The last stretch saved less (pairs
+  1.14, 0.39 and 0.36 ms) than stage play (1.22, 1.12, 1.05). Same stalls (one
+  per run, at start-up). Single worst frames were close to the previous
+  executable's except isolated ones, the largest 31.6 ms against 24.8 ms in the
+  16:9 lobby in one of three passes. Percentiles were not measured that day (see
+  the next entry). Output checked as unchanged: the old and new compositor on
+  20,000 random states; session state, the four views and the window on all
+  7,800 frames in 3:2 and 16:9 with the unpublished iris prototype off and on;
+  and window captures at five frames. The table above this entry uses another
+  script and is not comparable. Evidence is local only (`local/perf/`, not
+  committed).
+
+  **What was built.** Every measurement and in-game check of this optimization
+  (this entry and the next) comes from a working tree that also carried
+  unpublished work: a local engine patch numbered 0004 and changes to the 16:9
+  view for an area-entry iris prototype, switched off unless said. The times in
+  these entries are those of that tree.
+
+  **Validation of the committed stack (27 Nov 2026).** The tree as committed
+  (engine patches 0001–0003 and 0005, none of that work) was exported to a
+  separate folder, its engine prepared with the README's commands, and built
+  there: CMake stops while 0005 is missing; the game and the link probe build;
+  `fs_save`, `fs_layout`, `fs_prefs` and `fs_pads` pass. 6,052 built compositor
+  scenes and 20,000 random states give identical output before and after 0005
+  (both programs without the one hook that only 0004 declares). Windowless
+  replays (16:9 7,800 frames, 3:2 3,000) match, frame by frame, the session
+  state, views and window picture of the replays of 0005 on the mixed tree. The
+  generated C++ and the BIOS output were copied, not regenerated. A fresh build
+  with the default parallelism ran out of memory on the development machine (32
+  GB of RAM); it completed with `--parallel 6`. Nothing was timed, no window or
+  launcher was opened and the probe was not run. Evidence is local only
+  (`local/commit-prep/`, not committed).
+
+* **Patch 0005: p99, peaks and stalls (27 Nov 2026).** Two instrumented
+  executables (per-frame parts kept in memory) that differ only in the
+  compositor object, same script and conditions, five passes per view and
+  executable, alternated. Criterion fixed beforehand: worse if the mean over
+  passes of a segment's p99 or maximum rises by more than the larger of the
+  old passes' range and 0.4 ms, or if a new pass has more stalls (> 35 ms)
+  than the worst old one. Nothing was worse in either view. p99 of the work
+  per frame, old → new:
+
+  | Frames | 3:2 | 16:9 |
+  |---|---|---|
+  | 601–2400 | 16.80 → 16.82 ms | 21.25 → 20.39 ms |
+  | 2401–5400 | 18.11 → 18.30 ms | 23.21 → 22.17 ms |
+  | 5401–6600 | 17.29 → 17.39 ms | 22.57 → 21.52 ms |
+  | 6601–7799 | 18.05 → 18.42 ms | 23.22 → 22.19 ms |
+
+  In 16:9 the compositor took 0.93–1.00 ms less per frame in all four
+  segments, every new pass below every old one; mean work fell 0.67 (menu) to
+  1.01 ms (stage play 2401–5400). In 3:2 these builds showed mean work 0.15 to
+  0.29 ms higher with the new object, outside the compositor. The modified
+  function does not run in 3:2 (from the code), and the pair of normal
+  executables of 26 Nov showed −0.09 to +0.04 ms; code placement or run
+  variation are candidates, neither shown. The maximum comparison is weak:
+  isolated slow frames in both builds widened its margins up to 12.6 ms. The
+  largest new ones (34.0 and 27.3 ms) occurred in one pass of five, with
+  emulation outside the compositor slowing too; they are not shown to come
+  from the change. Stalls: one in an old pass, none in new ones. The 31.6 ms
+  lobby frame of 26 Nov did not recur. Frame 7,800 is not recorded; Parsec and
+  recording not measured.
+
 * Each local session now also keeps `sessions/YYYY-MM-DD_HH-MM-SS/` next to
   the executable (`session.log`, `inputs.inputs`, `start.sav`, `config.ini`,
   `keybinds.ini`), never overwritten. The log starts with the build's commit

@@ -858,6 +858,93 @@ fondo sigue abierta (sección 9).
   93 %); con cuatro en 3:2 sí, con algún frame mostrado tarde. Con cuatro
   jugadores conviene 3:2 (la página Local lo avisa).
 
+* **Cuatro jugadores, primera optimización (26 nov 2026).** Medido en el
+  ejecutable real: 7.800 frames de un guion fijo con cuatro invitados,
+  1920×1080 sin bordes, sin sonido, sin vsync, la misma máquina y el
+  ejecutable en la unidad del sistema. Emular las cuatro GBA en un solo hilo
+  era el 88-90 % del trabajo, y 16:9 perdía el tiempo componiendo las imágenes
+  de 284 columnas (6,9 de 21,4 ms de un frame de juego muestreado). El parche
+  0005 deja de inicializar dos matrices de 1.280 elementos en cada línea.
+  Ejecutable anterior y nuevo, alternados, media del trabajo por frame de tres
+  pasadas cada uno:
+
+  | Frames | Tramo | 3:2 antes → después | 16:9 antes → después |
+  |---|---|---|---|
+  | 601–2400 | lobby e inicio de fase | 11,21 → 11,30 ms | 14,60 → 13,66 ms |
+  | 2401–5400 | juego en fase | 15,62 → 15,65 ms | 20,20 → 19,07 ms |
+  | 5401–6600 | menú de objetos abierto | 15,19 → 15,26 ms | 19,99 → 19,06 ms |
+  | 6601–7200 | juego en fase, 600 frames | 15,69 → 15,64 ms | 20,21 → 19,58 ms |
+
+  Los frames 7.201-7.800 no tienen bloque en el registro de sesión y no están en
+  la tabla. Cuatro jugadores en 16:9 siguen sin mantener la velocidad completa:
+  2.992 de 3.000 frames de juego por encima de 16,74 ms (antes 3.000), faltan
+  unos 2,3 ms de media (en torno al 88 % de la velocidad, estimado a partir del
+  tiempo de trabajo). El último tramo ahorró menos (parejas 1,14, 0,39 y 0,36
+  ms) que el juego en fase (1,22, 1,12, 1,05). Mismos parones (uno por pasada,
+  en el arranque). Los peores frames sueltos quedaron cerca de los del
+  ejecutable anterior salvo casos aislados, el mayor de 31,6 ms frente a 24,8 ms
+  en el lobby en 16:9, en una de tres pasadas. Ese día no se midieron
+  percentiles (ver la entrada siguiente). Salida comprobada sin cambios:
+  compositor anterior y nuevo en 20.000 estados aleatorios; estado de sesión,
+  las cuatro vistas y la ventana en los 7.800 frames en 3:2 y 16:9 con el
+  prototipo del iris, sin publicar, desactivado y activado; y capturas de la
+  ventana en cinco frames. La tabla anterior a esta entrada usa otro guion y no
+  es comparable. La evidencia es solo local (`local/perf/`, sin commit).
+
+  **Qué se compiló.** Todas las mediciones y comprobaciones en juego de esta
+  optimización (esta entrada y la siguiente) salen de un árbol de trabajo que
+  además llevaba trabajo sin publicar: un parche local del motor numerado 0004 y
+  cambios en la vista 16:9 para un prototipo del iris de entrada de área,
+  desactivado salvo que se diga. Los tiempos de estas entradas son los de ese
+  árbol.
+
+  **Validación de la pila confirmada (27 nov 2026).** El árbol tal como se
+  confirma (parches del motor 0001–0003 y 0005, nada de ese trabajo) se exportó
+  a una carpeta aparte, se preparó su motor con las órdenes del README y se
+  compiló allí: CMake se detiene mientras falta 0005; el juego y la sonda de
+  enlace compilan; `fs_save`, `fs_layout`, `fs_prefs` y `fs_pads` pasan. 6.052
+  escenas construidas del compositor y 20.000 estados aleatorios dan salida
+  idéntica antes y después de 0005 (ambos programas sin el único hook que solo
+  declara 0004). Las repeticiones sin ventana (16:9 7.800 frames, 3:2 3.000)
+  coinciden, frame a frame, en estado de sesión, vistas e imagen de ventana con
+  las repeticiones de 0005 en el árbol mixto. El C++ generado y la salida de la
+  BIOS se copiaron, no se regeneraron. Una compilación desde cero con el
+  paralelismo por defecto agotó la memoria en la máquina de desarrollo (32 GB de
+  RAM); terminó con `--parallel 6`. No se midió ningún tiempo, no se abrió
+  ventana ni launcher y la sonda no se ejecutó. La evidencia es solo local
+  (`local/commit-prep/`, sin commit).
+
+* **Parche 0005: p99, picos y parones (27 nov 2026).** Dos ejecutables
+  instrumentados (partes de cada frame acumuladas en memoria) que solo
+  difieren en el objeto del compositor, mismo guion y condiciones, cinco
+  pasadas por vista y ejecutable, alternadas. Criterio fijado antes: empeora
+  si la media entre pasadas del p99 o del máximo de un tramo sube más que el
+  mayor entre el rango de las pasadas anteriores y 0,4 ms, o si una pasada
+  nueva tiene más parones (> 35 ms) que la peor anterior. No empeoró nada en
+  ninguna vista. p99 del trabajo por frame, anterior → nuevo:
+
+  | Frames | 3:2 | 16:9 |
+  |---|---|---|
+  | 601–2400 | 16,80 → 16,82 ms | 21,25 → 20,39 ms |
+  | 2401–5400 | 18,11 → 18,30 ms | 23,21 → 22,17 ms |
+  | 5401–6600 | 17,29 → 17,39 ms | 22,57 → 21,52 ms |
+  | 6601–7799 | 18,05 → 18,42 ms | 23,22 → 22,19 ms |
+
+  En 16:9 el compositor tardó 0,93-1,00 ms menos por frame en los cuatro
+  tramos, con todas las pasadas nuevas por debajo de todas las anteriores; el
+  trabajo medio bajó de 0,67 (menú) a 1,01 ms (juego 2401-5400). En 3:2 estas
+  compilaciones mostraron un trabajo medio de 0,15 a 0,29 ms mayor con el
+  objeto nuevo, fuera del compositor. La función modificada no se ejecuta en
+  3:2 (según el código) y la pareja de ejecutables normales del 26 nov dio de
+  −0,09 a +0,04 ms; la colocación del código o la variación entre ejecuciones
+  son candidatas, ninguna demostrada. La comparación de máximos es débil: los
+  frames lentos aislados de ambas compilaciones ensancharon sus márgenes hasta
+  12,6 ms. Los mayores nuevos (34,0 y 27,3 ms) ocurrieron en una pasada de
+  cinco, con la emulación ajena al compositor también más lenta; no está
+  demostrado que vengan del cambio. Parones: uno en una pasada anterior,
+  ninguno en las nuevas. El frame de 31,6 ms del lobby del 26 nov no se
+  repitió. El frame 7.800 no se registra; Parsec y la grabación sin medir.
+
 * Cada sesión local guarda ahora además `sessions/AAAA-MM-DD_HH-MM-SS/`
   junto al ejecutable (`session.log`, `inputs.inputs`, `start.sav`,
   `config.ini`, `keybinds.ini`), que nunca se sobrescribe. El registro

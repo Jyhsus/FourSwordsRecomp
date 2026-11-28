@@ -72,7 +72,12 @@ pacman -S --needed mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake mingw-w64-x
 ```powershell
 git clone --recurse-submodules https://github.com/<your-user>/FourSwordsRecomp.git
 cd FourSwordsRecomp
-git -C gbarecomp apply ../patches/gbarecomp/0001-runtime-request-quit.patch   # see patches/README.md
+# Local engine patches, in this order; CMake stops if one is missing
+# (see patches/README.md)
+git -C gbarecomp apply ../patches/gbarecomp/0001-runtime-request-quit.patch
+git -C gbarecomp apply ../patches/gbarecomp/0002-link-hub-transfer-time-override.patch
+git -C gbarecomp apply ../patches/gbarecomp/0003-host-window-gamepad-switch.patch
+git -C gbarecomp apply ../patches/gbarecomp/0005-ppu-wide-candidate-init.patch
 
 # 1. Build the recompiler (MSVC; use "Visual Studio 17 2022" for VS 2022)
 cmake -S gbarecomp -B gbarecomp\build -G "Visual Studio 18 2026" -A x64
@@ -100,7 +105,8 @@ Step 3 modifies a tracked placeholder inside the `gbarecomp` submodule
 (`src/runtime/generated_bios/`). That file is derived from your BIOS: never
 commit it.
 
-On Linux/macOS use `tools/regen.sh` and a normal CMake build. The GBARecomp
+On Linux/macOS apply the same patches, then use `tools/regen.sh` and a normal
+CMake build. The GBARecomp
 [getting-started guide](https://github.com/mstan/gbarecomp/blob/main/docs/GETTING_STARTED.md)
 covers toolchain problems.
 
