@@ -78,6 +78,7 @@ git -C gbarecomp apply ../patches/gbarecomp/0001-runtime-request-quit.patch
 git -C gbarecomp apply ../patches/gbarecomp/0002-link-hub-transfer-time-override.patch
 git -C gbarecomp apply ../patches/gbarecomp/0003-host-window-gamepad-switch.patch
 git -C gbarecomp apply ../patches/gbarecomp/0005-ppu-wide-candidate-init.patch
+git -C gbarecomp apply ../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch
 
 # 1. Build the recompiler (MSVC; use "Visual Studio 17 2022" for VS 2022)
 cmake -S gbarecomp -B gbarecomp\build -G "Visual Studio 18 2026" -A x64

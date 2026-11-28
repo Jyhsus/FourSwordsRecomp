@@ -886,6 +886,81 @@ docs/PLAYTEST.md**).** Without people:
   lobby frame of 26 Nov did not recur. Frame 7,800 is not recorded; Parsec and
   recording not measured.
 
+* **Four players, second optimization (patch 0006, 27 Nov 2026).** After 0005
+  the regular-background loop was still most of composing the wide picture
+  (about 3.9 of 5.5 ms in 16:9 stage play, estimated from the 26 Nov samples).
+  In the 240 native columns of a background with no coordinate provider (here
+  every one but the HUD layer, BG0) it repeated the map lookup and tile read
+  for every pixel, and 59 % of the native tile rows of the four layers were
+  empty in stage play. 0006 reads the map entry and the tile row once per run
+  of up to eight columns and skips an empty row. Margins, provider layers, the
+  high-resolution path and the 3:2 renderer keep the old code; from the code
+  and the call logs below, providers are called as before.
+
+  The usual executables with 0005 and with 0006 (that prototype off), same
+  script and conditions as the first optimization, 16:9 only, three passes each,
+  alternated. Criterion fixed beforehand: at least 0.8 ms less mean work in
+  stage play and in the menu, with every new pass below every old one. Met.
+
+  | Frames | Segment | Work per frame, 0005 → 0006 | Frames over 16.74 ms | Worst frame of each pass, 0005 | 0006 |
+  |---|---|---|---|---|---|
+  | 601–2400 | lobby and stage start | 13.97 → 12.83 ms | 189 → 124 | 23.4, 23.3, 23.5 | 23.3, 23.8, 23.4 |
+  | 2401–5400 | stage play | 19.79 → 18.12 ms | 2,998 → 2,727 | 26.5, 26.0, 26.2 | 22.6, 25.8, 30.4 |
+  | 5401–6600 | item menu open | 19.71 → 17.71 ms | 1,200 → 1,083 | 23.3, 23.0, 28.8 | 20.6, 21.1, 21.7 |
+  | 6601–7200 | stage play, 600 frames | 19.85 → 18.25 ms | 600 → 551 | 24.4, 24.6, 26.3 | 21.7, 21.9, 27.8 |
+
+  Four players in 16:9 still miss full speed: about 1.4 ms short in stage play
+  and 1.0 ms in the menu. Stalls: one per pass in frames 1–600, in all six
+  passes, none elsewhere; the only frame over 33.5 ms in each pass is frame 6
+  (worst of frames 1–600: 50.4, 44.7, 46.2 ms with 0005; 45.4, 42.8, 54.3 with
+  0006). No segment is worse by the maximum or stall rule of the 0005
+  comparison, but one new pass each reached 30.4 and 27.8 ms in stage play,
+  above any old pass there; not explained. **p99 was not measured.** The same
+  0005 executable took 19.07 ms in stage play and 19.06 in the menu on 26 Nov
+  and 19.79 and 19.71 here (cause not studied): compare passes of one session
+  only. The saving is larger than the one of the compositor timed alone (stage
+  play 1.46 ms, menu 1.63; one pass without a window, warm caches); why is not
+  shown.
+
+  Output checked as unchanged against 0005: 6,052 built scenes (16 and 256
+  colours, flips, windows, blending, scroll inside a tile, both ends of the
+  native region, the end of VRAM, transparent rows, coordinate providers), with
+  identical pictures and provider call sequences, and an independent model of
+  the native columns in the scenes without blending or an OBJ window; 17 faults
+  planted in the new code, all detected; 20,000 random states; replays without
+  a window with identical session state, four views and window picture (16:9
+  7,800 frames; that prototype on, and 3:2, 3,000 frames each), where the
+  windowless 0005 replay also matched the state and the views, not the window
+  picture, of the fullscreen passes of 26 Nov; and three fullscreen captures of
+  the 1920×1080 frame the game hands to the window (frames 2,300, 3,000 and
+  6,300; what reaches the monitor is not captured). Not covered: the
+  high-resolution path, a foreign background, bosses and other stages in game,
+  3:2 timing, Parsec and recording. A read-only independent review before
+  building found no defect in the new path; the weaknesses it found in the test
+  tools were fixed and not reviewed again, and running the tests showed one more
+  (window scenes repeating the same register values), also fixed. Evidence is
+  local only (`local/perf/opt2/`, not committed).
+
+  **Accepted** by the maintainer on 27 Nov 2026, under the criteria agreed
+  beforehand and within the conditions tested above. The acceptance does not
+  close four-player performance (16:9 is still short of full speed) and does
+  not verify that p99 has no regression (not measured); the isolated peaks stay
+  unattributed and the coverage listed as not covered stays pending.
+
+  **What was built.** Like 0005, 0006 was measured and first checked on a tree
+  with that unpublished work (engine patch 0004 included). Its patch file keeps
+  one line of context instead of three so that it applies without 0004, with the
+  same added lines.
+
+  **Validation of the committed stack (27 Nov 2026).** The tree as committed
+  (0001–0003, 0005, 0006) was brought into the same separate folder and built
+  incrementally: CMake stops while 0006 is missing; the game and the link probe
+  build and the four `fs_` tests pass. The 6,052 scenes and the 20,000 random
+  states are identical before 0005, with 0005 and with 0006, and the windowless
+  replays of 0006 (16:9 and 3:2, same lengths) are identical to those of the
+  committed 0005 and of 0006 on the mixed tree. The planted faults were not
+  repeated and nothing was timed: the times above are the mixed tree's.
+
 * Each local session now also keeps `sessions/YYYY-MM-DD_HH-MM-SS/` next to
   the executable (`session.log`, `inputs.inputs`, `start.sav`, `config.ini`,
   `keybinds.ini`), never overwritten. The log starts with the build's commit

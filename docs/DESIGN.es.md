@@ -945,6 +945,87 @@ fondo sigue abierta (sección 9).
   ninguno en las nuevas. El frame de 31,6 ms del lobby del 26 nov no se
   repitió. El frame 7.800 no se registra; Parsec y la grabación sin medir.
 
+* **Cuatro jugadores, segunda optimización (parche 0006, 27 nov 2026).** Tras
+  0005 el bucle de fondos regulares seguía siendo la mayor parte de componer la
+  imagen ancha (unos 3,9 de 5,5 ms en juego en 16:9, estimado con las muestras
+  del 26 nov). En las 240 columnas nativas de un fondo sin proveedor de
+  coordenadas (aquí todos menos la capa del HUD, BG0) repetía la búsqueda en el
+  mapa y la lectura del tile en cada píxel, y el 59 % de las filas de tile
+  nativas de las cuatro capas estaban vacías en juego. 0006 lee la entrada del
+  mapa y la fila del tile una sola vez por tramo de hasta ocho columnas y salta
+  las filas vacías. Los márgenes, las capas con proveedor, la ruta de alta
+  resolución y el renderizador 3:2 conservan el código anterior; según el código
+  y los registros de llamadas descritos abajo, los proveedores se llaman igual.
+
+  Los ejecutables normales con 0005 y con 0006 (ese prototipo desactivado),
+  mismo guion y condiciones que la primera optimización, solo 16:9, tres pasadas
+  cada uno, alternadas. Criterio fijado antes: al menos 0,8 ms menos de trabajo
+  medio en juego y en el menú, con todas las pasadas nuevas por debajo de todas
+  las anteriores. Cumplido.
+
+  | Frames | Tramo | Trabajo por frame, 0005 → 0006 | Frames sobre 16,74 ms | Peor frame de cada pasada, 0005 | 0006 |
+  |---|---|---|---|---|---|
+  | 601–2400 | lobby y comienzo de fase | 13,97 → 12,83 ms | 189 → 124 | 23,4; 23,3; 23,5 | 23,3; 23,8; 23,4 |
+  | 2401–5400 | juego en fase | 19,79 → 18,12 ms | 2.998 → 2.727 | 26,5; 26,0; 26,2 | 22,6; 25,8; 30,4 |
+  | 5401–6600 | menú de objetos abierto | 19,71 → 17,71 ms | 1.200 → 1.083 | 23,3; 23,0; 28,8 | 20,6; 21,1; 21,7 |
+  | 6601–7200 | juego en fase, 600 frames | 19,85 → 18,25 ms | 600 → 551 | 24,4; 24,6; 26,3 | 21,7; 21,9; 27,8 |
+
+  Cuatro jugadores en 16:9 siguen sin alcanzar la velocidad completa: faltan
+  cerca de 1,4 ms en juego y 1,0 ms en el menú. Parones: uno por pasada en los
+  frames 1-600, en las seis pasadas, ninguno en el resto; el único frame de más
+  de 33,5 ms de cada pasada es el 6 (peor de los frames 1-600: 50,4; 44,7;
+  46,2 ms con 0005 y 45,4; 42,8; 54,3 con 0006). Ningún tramo empeora según la
+  regla de máximos o parones de la comparación de 0005, pero en juego en fase una
+  pasada nueva llegó a 30,4 ms y a 27,8 ms, por encima de cualquier pasada
+  anterior en esos tramos; sin explicar. **El p99 no se midió.** El mismo
+  ejecutable 0005 tardó 19,07 ms en juego y 19,06 en el menú el 26 nov y 19,79 y
+  19,71 aquí (causa no estudiada): solo se comparan pasadas de una misma sesión.
+  El ahorro es mayor que el del compositor medido solo (juego 1,46 ms, menú 1,63;
+  una pasada sin ventana, con la caché caliente); no está demostrado por qué.
+
+  Salida comprobada sin cambios frente a 0005: 6.052 escenas construidas (16 y
+  256 colores, volteos, ventanas, mezcla, desplazamientos dentro de un tile,
+  ambos extremos de la región nativa, final de la VRAM, filas transparentes,
+  proveedores de coordenadas), con imágenes y secuencias de llamadas idénticas,
+  y un modelo independiente de las columnas nativas en las escenas sin mezcla ni
+  ventana OBJ; 17 fallos plantados en el código nuevo, todos detectados; 20.000
+  estados aleatorios; repeticiones sin ventana con estado de sesión, cuatro
+  vistas e imagen de ventana idénticos (16:9 7.800 frames; ese prototipo
+  activado, y 3:2, 3.000 frames cada uno), en las que además la repetición 0005
+  sin ventana coincidió en estado y vistas, no en la imagen de ventana, con las
+  pasadas a pantalla completa del 26 nov; y tres capturas a pantalla completa
+  del frame de 1920×1080 que el juego entrega a la ventana (frames 2.300, 3.000
+  y 6.300; lo que llega al monitor no se captura). No cubierto: la ruta de alta
+  resolución, un fondo ajeno, jefes y otras fases en juego, tiempos en 3:2,
+  Parsec y grabación. Una revisión independiente de solo lectura, previa a la
+  compilación, no encontró defectos en la ruta nueva; las debilidades que halló
+  en las herramientas de prueba se corrigieron y no se volvieron a revisar, y al
+  ejecutar las pruebas apareció otra (escenas de ventanas que repetían los
+  mismos valores de registros), también corregida. La evidencia es solo local
+  (`local/perf/opt2/`, sin commit).
+
+  **Aceptado** por el responsable el 27 nov 2026, conforme a los criterios
+  acordados antes y dentro de las condiciones probadas arriba. La aceptación no
+  da por resuelto el rendimiento con cuatro jugadores (16:9 sigue sin alcanzar
+  la velocidad completa) ni verifica que el p99 no tenga regresiones (no se
+  midió); los picos aislados siguen sin atribución y lo listado como no cubierto
+  sigue pendiente.
+
+  **Qué se compiló.** Como 0005, 0006 se midió y se comprobó primero en un árbol
+  con ese trabajo sin publicar (incluido el parche 0004 del motor). Su archivo
+  de parche conserva una línea de contexto en lugar de tres para aplicarse sin
+  0004, con las mismas líneas añadidas.
+
+  **Validación de la pila confirmada (27 nov 2026).** El árbol tal como se
+  confirma (0001–0003, 0005, 0006) se llevó a la misma carpeta aparte y se
+  compiló de forma incremental: CMake se detiene mientras falta 0006; el juego y
+  la sonda de enlace compilan y las cuatro pruebas `fs_` pasan. Las 6.052
+  escenas y los 20.000 estados aleatorios son idénticos antes de 0005, con 0005
+  y con 0006, y las repeticiones sin ventana de 0006 (16:9 y 3:2, misma
+  duración) son idénticas a las de 0005 confirmado y a las de 0006 en el árbol
+  mixto. Los fallos plantados no se repitieron y no se midió ningún tiempo: los
+  tiempos de arriba son los del árbol mixto.
+
 * Cada sesión local guarda ahora además `sessions/AAAA-MM-DD_HH-MM-SS/`
   junto al ejecutable (`session.log`, `inputs.inputs`, `start.sav`,
   `config.ini`, `keybinds.ini`), que nunca se sobrescribe. El registro

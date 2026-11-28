@@ -65,6 +65,12 @@ if(NOT _gbarecomp_ppu_cpp MATCHES "no_candidate")
         "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
         "../patches/gbarecomp/0005-ppu-wide-candidate-init.patch (see patches/README.md)")
 endif()
+# 0006 was written and measured on top of 0005, so it is checked after it.
+if(NOT _gbarecomp_ppu_cpp MATCHES "by_tile_row")
+    message(FATAL_ERROR
+        "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
+        "../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch (see patches/README.md)")
+endif()
 add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
 
 # ── Generated cartridge code (local only, derived from the player's ROM) ──

@@ -1,0 +1,87 @@
+From: Jesús <jesus33050@gmail.com>
+Subject: [PATCH] ppu: read a wide background's native columns one tile row at a time
+
+render_scanline_wide resolves every output column of a regular background on
+its own: coordinates, map entry, tile byte. In the 240 native columns of a
+layer that no coordinate provider covers, the sample is (hx, y) and no hook is
+called, so up to eight neighbouring columns share one map entry and one tile
+row.
+
+For those columns, read the entry and the 4- or 8-byte row once, skip the run
+when the row is all zero (transparent), and otherwise extract each texel and
+hand it to the same window test and the same submit() call as before. A tile row
+is aligned to its own size, as is the end of VRAM, so one bounds test covers the
+row. Margins, layers with a bg_x or bg_xy provider, rows outside the native 160,
+the high-resolution path and the native 240-column renderer are unchanged. The
+output is unchanged; the hooks are called with the same arguments in the same
+order.
+
+Depends on 0005: apply it after 0005. Written and verified on top of it.
+
+---
+diff --git a/src/gba/gba_ppu.cpp b/src/gba/gba_ppu.cpp
+index 55576d4..ab13ce6 100644
+--- a/src/gba/gba_ppu.cpp
++++ b/src/gba/gba_ppu.cpp
+@@ -1558,3 +1558,61 @@ void render_scanline_wide(uint8_t* rgb, int y, uint16_t dispcnt,
+         uint32_t block_cols = width_tiles / 32u;
++        // A native column of a layer that no coordinate provider covers is a
++        // plain ring lookup: the sample is (hx, y), no hook is called, and up
++        // to eight neighbouring columns share one map entry and one tile row.
++        // Read both once per such run and skip a transparent row whole. The
++        // margins, provider layers and the high-resolution path stay per pixel.
++        const bool by_tile_row = native_row && !hd &&
++            !(g_ws_bg_xy_provider && (g_ws_bg_xy_provider_layers & (1u << layer))) &&
++            !(g_ws_bg_x_provider && (g_ws_bg_x_provider_layers & (1u << layer)));
++        if (by_tile_row) {
++            const uint32_t tex_y = (static_cast<uint32_t>(y) + vofs) & (height_px - 1u);
++            const uint32_t tile_y = tex_y >> 3;
++            // One tile row is 4 bytes at 4bpp and 8 at 8bpp, one texel's width
++            // in bits being the same number.
++            const uint32_t row_bytes = color256 ? 8u : 4u;
++            const uint32_t texel_mask = color256 ? 0xFFu : 0x0Fu;
++            const int key = static_cast<int>(bg_priority * 256u + 128u + layer);
++            const bool first_target = (first_targets & (1u << layer)) != 0;
++            const bool second_target = (second_targets & (1u << layer)) != 0;
++            for (uint32_t hx = 0, run = 0; hx < kVanW; hx += run) {
++                const uint32_t tex_x = (hx + hofs) & (width_px - 1u);
++                const uint32_t first = tex_x & 7u;
++                run = std::min(8u - first, kVanW - hx);
++                const uint32_t tile_x = tex_x >> 3;
++                const uint32_t block = (tile_x >> 5) + (tile_y >> 5) * block_cols;
++                const uint32_t map_off = screen_base + block * 0x800u +
++                    ((tile_y & 31u) * 32u + (tile_x & 31u)) * 2u;
++                if (map_off + 1 >= 96u * 1024u) continue;
++                const uint16_t entry = load_u16_le(&vram[map_off]);
++                uint32_t py = tex_y & 7u;
++                if (entry & 0x0800u) py = 7u - py;
++                // A row is aligned to its own size, as is the end of VRAM, so
++                // it lies wholly inside or wholly outside.
++                const uint32_t row_addr = char_base +
++                    (entry & 0x03FFu) * row_bytes * 8u + py * row_bytes;
++                if (row_addr >= 96u * 1024u) continue;
++                uint64_t row_texels = load_u16_le(&vram[row_addr]) |
++                    (static_cast<uint32_t>(load_u16_le(&vram[row_addr + 2])) << 16);
++                if (color256) {
++                    const uint32_t high = load_u16_le(&vram[row_addr + 4]) |
++                        (static_cast<uint32_t>(load_u16_le(&vram[row_addr + 6])) << 16);
++                    row_texels |= static_cast<uint64_t>(high) << 32;
++                }
++                if (row_texels == 0) continue;
++                const uint32_t flip = (entry & 0x0400u) ? 7u : 0u;
++                const uint32_t bank = color256 ? 0u : ((entry >> 12) & 0x0Fu) << 4;
++                for (uint32_t i = 0; i < run; ++i) {
++                    const uint32_t px = (first + i) ^ flip;
++                    const uint32_t value = static_cast<uint32_t>(
++                        row_texels >> (px * row_bytes)) & texel_mask;
++                    const uint32_t x = ox + hx + i;
++                    if (value == 0 || !layer_enabled(x, layer)) continue;
++                    submit(x, load_u16_le(&pal[(value | bank) * 2]), key,
++                           static_cast<uint8_t>(layer),
++                           blend_enabled(x) && first_target, second_target);
++                }
++            }
++        }
+         for (uint32_t x = 0; x < out_w; ++x) {
++            if (by_tile_row && x == ox) { x += kVanW - 1u; continue; }
+             int hx = static_cast<int>(x) - static_cast<int>(ox);
