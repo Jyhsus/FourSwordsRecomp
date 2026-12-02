@@ -1,0 +1,155 @@
+From: Jesús <jesus33050@gmail.com>
+Subject: [PATCH] host_window: let a host draw its own UI over the picture
+
+A host that runs the window itself (several local players in one window)
+may want its own pause menu. Until now it could not: Escape ends the
+session unless the runtime UI is attached, and set_host_overlay() only
+draws primitives and sees no input.
+
+HostWindow::set_host_ui() registers two callbacks. `event` receives every
+event pump() reads, before the window acts on it, and keeps it from the
+window by returning true. `draw` runs on each present, over the picture and
+the window's own layers, with the SDL window and renderer in output pixels.
+HostWindow::set_screen_model() changes the screen-colour model of an open
+window, so that such a menu can offer it. Without a registered host UI the
+behaviour is the same as before. The no-SDL and web backends do nothing.
+
+Used by FourSwordsRecomp's pause menu in local split-screen multiplayer.
+Written on top of 0003.
+
+---
+diff --git a/src/runtime/host_window.cpp b/src/runtime/host_window.cpp
+--- a/src/runtime/host_window.cpp
++++ b/src/runtime/host_window.cpp
+@@ -398,6 +398,7 @@
+     int last_drawable_h = 0;
+     PresentationLayout last_layout{};
+     void (*host_overlay)(HostOverlay*) = nullptr;
++    HostUiHooks host_ui{};
+     bool anchor_top = false;         // portrait: image at the top edge
+     bool insets_from_env = false;    // GBARECOMP_SAFE_INSETS overrides platform
+     // Mobile lifecycle / haptics.
+@@ -1406,6 +1407,22 @@
+     SDL_SetRenderDrawBlendMode(b->renderer, SDL_BLENDMODE_NONE);
+ }
+ 
++// The host's own interface, over everything else, in output pixels.
++void draw_host_ui(Backend* b) {
++    if (!b->host_ui.draw) return;
++    int logical_w = 0;
++    int logical_h = 0;
++    SDL_Rect viewport{};
++    SDL_RenderGetLogicalSize(b->renderer, &logical_w, &logical_h);
++    SDL_RenderGetViewport(b->renderer, &viewport);
++    SDL_RenderSetLogicalSize(b->renderer, 0, 0);
++    SDL_RenderSetViewport(b->renderer, nullptr);
++    b->host_ui.draw(b->host_ui.context, b->window, b->renderer);
++    SDL_RenderSetLogicalSize(b->renderer, logical_w, logical_h);
++    SDL_RenderSetViewport(b->renderer, &viewport);
++    SDL_SetRenderDrawBlendMode(b->renderer, SDL_BLENDMODE_NONE);
++}
++
+ // The presentation rectangle every present path uses, so touch mapping and
+ // host chrome follow exactly what was drawn.
+ PresentationLayout current_presentation_layout(Backend* b, int* out_w, int* out_h) {
+@@ -2369,6 +2386,7 @@
+     }
+ #endif
+     render_host_layers(b);
++    draw_host_ui(b);
+     // MC-WS-002: time the present itself (vsync blocks here — or doesn't)
+     // and stamp the DWM refresh counter into the cadence ring.
+     if (b->cadence.active()) {
+@@ -2687,6 +2705,21 @@
+     static_cast<Backend*>(impl_)->host_overlay = overlay;
+ }
+ 
++void HostWindow::set_host_ui(const HostUiHooks& hooks) {
++    if (!open_ || !impl_) return;
++    static_cast<Backend*>(impl_)->host_ui = hooks;
++}
++
++void HostWindow::set_screen_model(const char* screen) {
++    if (!open_ || !impl_) return;
++    auto* b = static_cast<Backend*>(impl_);
++    runtime::ColorSettings settings;
++    runtime::ScreenKind kind;
++    if (screen && runtime::screen_kind_from_name(screen, kind)) settings.screen = kind;
++    // present() sizes the graded buffer to the texture it is about to upload.
++    b->color_lut = std::make_unique<runtime::ColorLut>(settings);
++}
++
+ float HostWindow::px_per_mm() const {
+     if (!open_ || !impl_) return 96.0f / 25.4f;
+     return static_cast<const Backend*>(impl_)->px_per_mm;
+@@ -2787,6 +2820,7 @@
+ 
+     SDL_Event e;
+     while (SDL_PollEvent(&e)) {
++        if (b->host_ui.event && b->host_ui.event(b->host_ui.context, e)) continue;
+ #if defined(GBARECOMP_RUNTIME_UI)
+         const bool finger_event =
+             e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION ||
+@@ -3204,6 +3238,8 @@
+ void HostWindow::set_view_margins(std::uint32_t, std::uint32_t, std::uint32_t,
+                                   std::uint32_t) {}
+ void HostWindow::set_host_overlay(void (*)(HostOverlay*)) {}
++void HostWindow::set_host_ui(const HostUiHooks&) {}
++void HostWindow::set_screen_model(const char*) {}
+ float HostWindow::px_per_mm() const { return 96.0f / 25.4f; }
+ void HostWindow::set_presentation_anchor_top(bool) {}
+ bool HostWindow::wait_for_foreground() { return false; }
+diff --git a/src/runtime/host_window.h b/src/runtime/host_window.h
+--- a/src/runtime/host_window.h
++++ b/src/runtime/host_window.h
+@@ -27,11 +27,26 @@
+ #include <cstdint>
+ 
+ struct RecompRuntimeUi;
++union SDL_Event;
++struct SDL_Window;
++struct SDL_Renderer;
+ 
+ namespace gbarecomp {
+ 
+ class HostOverlay;
+ 
++// A host's own interface over the picture, such as a pause menu drawn with its
++// own widgets. SDL builds only; elsewhere neither function is called.
++struct HostUiHooks {
++    void* context = nullptr;
++    // Every event pump() reads, before the window acts on it. True keeps it
++    // from the window: no hotkey, quit or runtime menu comes of it.
++    bool (*event)(void* context, const SDL_Event& event) = nullptr;
++    // On each present, over the picture and the window's own layers, with the
++    // renderer in output pixels (no logical size, whole viewport).
++    void (*draw)(void* context, SDL_Window* window, SDL_Renderer* renderer) = nullptr;
++};
++
+ class HostWindow {
+ public:
+     HostWindow();
+@@ -98,6 +113,11 @@
+     // controller is closed and none is opened until it is enabled again.
+     // The keyboard and touch pad are unaffected.
+     void set_gamepad_enabled(bool enabled);
++    // Registers the host's interface; HostUiHooks{} removes it.
++    void set_host_ui(const HostUiHooks& hooks);
++    // Changes the screen-colour model of an open window: the names open() takes
++    // (raw|unlit|frontlit|backlit|classic); null or unknown means raw.
++    void set_screen_model(const char* screen);
+     void adjust_scale(int delta);       // integer window scale, clamped 1..8
+     void set_volume(int pct);           // 0..100, applied to pushed samples
+     int  volume() const;
+diff --git a/src/runtime/host_window_web.cpp b/src/runtime/host_window_web.cpp
+--- a/src/runtime/host_window_web.cpp
++++ b/src/runtime/host_window_web.cpp
+@@ -461,6 +461,8 @@
+     auto& b=*backend(impl_); b.margin_left=l; b.margin_right=r; b.margin_top=t; b.margin_bottom=bo;
+ }
+ void HostWindow::set_host_overlay(void (*overlay)(HostOverlay*)) { if(impl_) backend(impl_)->host_overlay=overlay; }
++void HostWindow::set_host_ui(const HostUiHooks&) {}
++void HostWindow::set_screen_model(const char*) {}
+ float HostWindow::px_per_mm() const { return impl_ ? geometry(*backend(impl_)).px_per_mm : 96.0f/25.4f; }
+ void HostWindow::set_presentation_anchor_top(bool anchor_top) { if(impl_) backend(impl_)->shared.control.anchorTop=anchor_top?1:0; }
+ bool HostWindow::wait_for_foreground() {

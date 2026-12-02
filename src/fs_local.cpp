@@ -24,12 +24,15 @@
 #include <thread>
 #include <vector>
 
+#include "fs_bios.h"
 #include "fs_boot.h"
 #include "fsr_revision.h"
 #include "fs_layout.h"
 #include "fs_pads.h"
+#include "fs_pause.h"
 #include "fs_save.h"
 #include "fs_sysinfo.h"
+#include "fs_ui_prefs.h"
 #if defined(FSR_WIDE_VIEW)
 #include "fs_wide.h"
 #endif
@@ -115,13 +118,20 @@ public:
         queue(kLine, text);
     }
 
-    void keep_save(const std::filesystem::path& save) {
-        std::error_code ec;
-        std::filesystem::copy_file(save, directory_ / "fsr_local_last.sav",
-                                   std::filesystem::copy_options::overwrite_existing, ec);
-        if (!folder_.empty()) {
-            std::filesystem::copy_file(save, folder_ / "start.sav",
+    // The .sav files as the session found them, the 4th file's beside the main
+    // one's copy under the name a replay would look for (fs_save::extra_path).
+    void keep_save(const std::filesystem::path& main_save) {
+        std::vector<std::filesystem::path> copies{directory_ / "fsr_local_last.sav"};
+        if (!folder_.empty()) copies.push_back(folder_ / "start.sav");
+        for (const std::filesystem::path& copy : copies) {
+            std::error_code ec;
+            std::filesystem::copy_file(main_save, copy,
                                        std::filesystem::copy_options::overwrite_existing, ec);
+            const std::filesystem::path from = save::extra_path(main_save);
+            const std::filesystem::path to = save::extra_path(copy);
+            if (std::filesystem::equivalent(from, to, ec)) continue;
+            std::filesystem::remove(to, ec);   // an earlier session's
+            std::filesystem::copy_file(from, to, ec);
         }
     }
 
@@ -240,6 +250,47 @@ std::vector<std::array<std::uint16_t, kLocalMaxPlayers>> scripted_inputs(unsigne
     return rows;
 }
 
+// Testing aid: FSR_LOCAL_SAVE_TEST makes the save path fail, or changes a file, on
+// chosen frames, to check that progress survives a failing disk. Fields are
+// separated by ';' and may come in any order:
+//   change=P:FRAME:NAME   at FRAME, player P's file is renamed NAME in its GBA's
+//                         EEPROM, as if the game had written it
+//   read=A-B              reading the GBAs' EEPROM fails in frames A to B
+//   write=A-B             writing the .sav fails in frames A to B
+struct SaveTest {
+    int player = -1;
+    unsigned change_frame = 0;
+    std::string name;
+    unsigned read_from = 1, read_to = 0, write_from = 1, write_to = 0;
+
+    static SaveTest from_environment() {
+        SaveTest t;
+        const char* text = std::getenv("FSR_LOCAL_SAVE_TEST");
+        if (!text || !*text) return t;
+        std::istringstream all(text);
+        std::string field;
+        while (std::getline(all, field, ';')) {
+            const std::size_t eq = field.find('=');
+            const std::string key = field.substr(0, eq);
+            const std::string value = eq == std::string::npos ? "" : field.substr(eq + 1);
+            if (key == "change") {
+                char name[16] = {};
+                if (std::sscanf(value.c_str(), "%d:%u:%15s", &t.player, &t.change_frame, name) == 3) {
+                    t.name = name;
+                    --t.player;   // from 1
+                }
+            } else if (key == "read") {
+                std::sscanf(value.c_str(), "%u-%u", &t.read_from, &t.read_to);
+            } else if (key == "write") {
+                std::sscanf(value.c_str(), "%u-%u", &t.write_from, &t.write_to);
+            }
+        }
+        return t;
+    }
+    bool reading_fails(unsigned frame) const { return frame >= read_from && frame <= read_to; }
+    bool writing_fails(unsigned frame) const { return frame >= write_from && frame <= write_to; }
+};
+
 void write_bmp(const char* path, const std::vector<std::uint8_t>& rgb, int w, int h) {
     const int row = (w * 3 + 3) & ~3;
     std::vector<std::uint8_t> out(54 + static_cast<std::size_t>(row) * h, 0);
@@ -261,14 +312,15 @@ void write_bmp(const char* path, const std::vector<std::uint8_t>& rgb, int w, in
                                                 static_cast<std::streamsize>(out.size()));
 }
 
-// Each GBA's EEPROM at power-on.
-save::Image starting_image(const std::optional<save::Image>& shared, int file, int player,
+// Each GBA's EEPROM at power-on: `book` is the .sav that holds its file and
+// `slot` the file's place there, or kGuestFile.
+save::Image starting_image(const std::optional<save::Image>& book, int slot, int player,
                            const std::vector<std::uint8_t>& rom) {
     std::string error;
-    if (file != kGuestFile) {
-        if (!shared) throw std::runtime_error("no save file to play from");
-        save::Image image = *shared;
-        if (!image.set_current_file(file, &error)) throw std::runtime_error(error);
+    if (slot != kGuestFile) {
+        if (!book) throw std::runtime_error("no save file to play from");
+        save::Image image = *book;
+        if (!image.set_current_file(slot, &error)) throw std::runtime_error(error);
         return image;
     }
     std::optional<save::Image> guest = save::Image::blank(rom, &error);
@@ -295,6 +347,8 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         if (!log.folder().empty()) log.line("evidence folder: %s", log.folder().string().c_str());
         log.line("FourSwordsRecomp v%s, commit %s%s, engine %s, patches %s", FSR_VERSION, FSR_GIT_COMMIT,
                  FSR_GIT_DIRTY ? " (with local changes)" : "", FSR_ENGINE_COMMIT, FSR_ENGINE_PATCHES);
+        log.line("BIOS: %s, SHA-1 %s", builtin_bios().empty() ? "the player's file" : "built-in replacement",
+                 boot.bios->sha1_hex().c_str());
         log.line("%u players, files %s, keyboard: %s, view %s, scale %d (%s), fullscreen %d, "
                  "screen \"%s\", frames %u, save %s",
                  players, files.c_str(),
@@ -303,14 +357,27 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
                  boot.fullscreen, boot.screen.c_str(), boot.finish_tick, plan.save_path.string().c_str());
     }
 
-    std::optional<save::Image> shared;
+    // `shared` is the cartridge's .sav; `extra` the 4th file's, read only when
+    // somebody plays it (fs_save.h).
+    std::optional<save::Image> shared, extra;
     std::string error;
     std::error_code ec;
+    log.keep_save(plan.save_path);
     if (std::filesystem::exists(plan.save_path, ec)) {
         shared = save::Image::load(plan.save_path, &error);
         if (!shared) throw std::runtime_error(error);
-        log.keep_save(plan.save_path);
     }
+    const std::filesystem::path extra_path = save::extra_path(plan.save_path);
+    for (unsigned id = 0; id < players; ++id) {
+        if (!save::place(plan.save_path, plan.file[id]).extra) continue;
+        extra = save::Image::load(extra_path, &error);
+        if (!extra) throw std::runtime_error(error);
+        log.line("file 4: %s", extra_path.string().c_str());
+    }
+    // A save the game would drop was recovered on load (fs_save.h): the GBAs get
+    // the recovered one, and the next merge writes it, keeping a copy first.
+    if (shared && shared->recovered()) log.line("save: recovered a block with checksum 0");
+    if (extra && extra->recovered()) log.line("file 4: recovered a block with checksum 0");
 
     set_boot_slot(kBootSavedFile);
 
@@ -329,25 +396,82 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         m.bus.set_rom(boot.rom->data(), boot.rom->size());
         m.bus.save().configure_eeprom(save::kImageSize);
         setup_netplay_instance(m);
-        const auto bytes = starting_image(shared, plan.file[id], id, *boot.rom).sav_bytes();
+        const bool guest = plan.file[id] == kGuestFile;
+        const save::Place at = save::place(plan.save_path, plan.file[id]);
+        const auto bytes = starting_image(at.extra ? extra : shared,
+                                          guest ? kGuestFile : at.slot, id, *boot.rom)
+                               .sav_bytes();
         if (!m.bus.save().load_eeprom_bytes(bytes.data(), bytes.size())) {
             throw std::runtime_error("save does not fit the cartridge");
         }
         m.bus.save().clear_dirty();
     }
 
-    // Merges the files of the GBAs in `ids` into the shared .sav.
-    auto merge = [&](const std::vector<unsigned>& ids) {
-        if (ids.empty() || !shared) return;
-        for (unsigned id : ids) {
-            auto image = save::Image::from_sav(session.machine(id).bus.save().eeprom_bytes(), &error);
-            if (image) shared->copy_file(*image, plan.file[id]);
+    // A player's progress that could not be written yet. It is kept (the book
+    // holds it, the loop asks again after a quiet moment) and shown once, until
+    // every one of them has been read from its GBA, merged and written.
+    std::array<bool, kLocalMaxPlayers> save_failed{};
+    bool read_fault = false;   // test aid (SaveTest): reading a GBA's EEPROM fails
+
+    // Merges the files of the GBAs in `ids` into the .sav that holds each.
+    auto merge = [&](const std::vector<unsigned>& ids, bool last = false) {
+        for (const bool fourth : {false, true}) {
+            std::optional<save::Image>& book = fourth ? extra : shared;
+            std::vector<unsigned> its;
+            for (unsigned id : ids) {
+                if (save::place(plan.save_path, plan.file[id]).extra == fourth) its.push_back(id);
+            }
+            if (its.empty() || !book) continue;
+            std::vector<unsigned> merged;   // read from its GBA and put in the book
+            for (unsigned id : its) {
+                std::optional<save::Image> image;
+                if (read_fault) {
+                    error = "forced EEPROM read failure";
+                } else {
+                    image = save::Image::from_sav(session.machine(id).bus.save().eeprom_bytes(),
+                                                  &error);
+                }
+                if (!image) {
+                    // Not read, so not saved: it stays pending until it is.
+                    if (!save_failed[id] || last) {
+                        log.line("player %u: cannot read the GBA's save (%s)%s", id + 1,
+                                 error.c_str(), last ? " (progress not saved)" : "");
+                    }
+                    save_failed[id] = true;
+                    continue;
+                }
+                const int its_slot = save::place(plan.save_path, plan.file[id]).slot;
+                // The game itself can write a file with checksum 0.
+                if (image->recovered_files() & (1u << its_slot)) {
+                    log.line("player %u: file %d came with checksum 0, recovered", id + 1,
+                             plan.file[id] + 1);
+                }
+                book->copy_file(*image, its_slot);
+                merged.push_back(id);
+            }
+            if (merged.empty()) continue;
+            if (!book->store(fourth ? extra_path : plan.save_path, &error)) {
+                bool again = false;   // logged when it started, not at every retry
+                for (unsigned id : merged) {
+                    again = again || save_failed[id];
+                    save_failed[id] = true;
+                }
+                // The last try is always logged: nobody asks again after it.
+                if (!again || last) {
+                    log.line("save: %s%s", error.c_str(), last ? " (progress not saved)" : "");
+                }
+                if (last) {
+                    std::fprintf(stderr, "[fsr] save: progress not saved: %s\n", error.c_str());
+                }
+                continue;
+            }
+            for (unsigned id : merged) {
+                log.line(save_failed[id] ? "player %u saved file %d, after an earlier failure"
+                                         : "player %u saved file %d",
+                         id + 1, plan.file[id] + 1);
+                save_failed[id] = false;
+            }
         }
-        if (!shared->store(plan.save_path, &error)) {
-            log.line("save: %s", error.c_str());
-            return;
-        }
-        for (unsigned id : ids) log.line("player %u saved file %d", id + 1, plan.file[id] + 1);
     };
 
     // 16:9: each GBA gets a host-only mirror PPU that draws 284 columns, the
@@ -360,10 +484,13 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
     struct Detach {
         GbaMultiplayerSession& session;
         unsigned players;
+        SessionLog& log;
         ~Detach() {
-            for (unsigned id = 0; id < players; ++id) session.machine(id).ppu.set_presentation_observer(nullptr);
+            for (unsigned id = 0; id < players; ++id) {
+                session.machine(id).ppu.set_presentation_observer(nullptr);
+            }
         }
-    } detach{session, players};
+    } detach{session, players, log};
     if (plan.wide) {
         view_w = static_cast<int>(kWideViewWidth);
         for (unsigned id = 0; id < players; ++id) {
@@ -405,6 +532,20 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
     window.set_gamepad_enabled(false);   // PadSeats (fs_pads.h) owns every controller
 
     PadSeats seats(plan.pad, players, [&log](const std::string& text) { log.line("%s", text.c_str()); });
+    // Escape: the pause menu, over the running picture (fs_pause.h). Declared
+    // after the window, which it draws in, so that it goes first.
+    PauseMenu::Display shown;
+    shown.fullscreen = boot.fullscreen != 0;
+    shown.window_scale = window.window_scale();
+    shown.integer_scale = plan.integer_scale;
+    for (int i = 0; i < kScreenModelCount; ++i) {
+        if (boot.screen == kScreenModels[i]) shown.screen = i;
+    }
+    shown.fps = boot.show_fps;
+    PauseMenu menu(boot.config_directory, plan.from_launcher, shown);
+    window.set_host_ui(menu.hooks());
+    bool menu_was_open = false, save_alert_shown = false;
+    std::array<ReleaseGate, kLocalMaxPlayers> gates;
     const auto script = scripted_inputs(players);
     log.open_inputs(players);
     std::uint32_t tick = 0;
@@ -416,6 +557,24 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
     std::vector<std::int16_t> audio(4096);
     std::array<bool, kLocalMaxPlayers> pending{};
     std::array<unsigned, kLocalMaxPlayers> quiet{};
+    const SaveTest save_test = SaveTest::from_environment();
+    // The players whose progress is not on disk: waiting for a quiet moment, still
+    // changing, or failed to be written.
+    const auto unsaved_players = [&] {
+        std::vector<unsigned> ids;
+        for (unsigned id = 0; id < players; ++id) {
+            if (plan.file[id] == kGuestFile) continue;
+            if (pending[id] || save_failed[id] || session.machine(id).bus.save().dirty()) {
+                ids.push_back(id);
+            }
+        }
+        return ids;
+    };
+    const auto save_trouble = [&] {
+        return std::any_of(save_failed.begin(), save_failed.end(), [](bool f) { return f; });
+    };
+    int leaving = 0;   // 1: the window was closed, 2: back to the launcher; waits for the dialog
+    bool leave_tried = false;
     bool paused = false, waiting_for_pad = false;
     // The engine's frame limiter, as in single player: a high-resolution
     // waitable timer on Windows, and a late frame is never paid back with a
@@ -468,7 +627,85 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         const auto events = window.pump();
         events_ms = std::chrono::duration<double, std::milli>(Clock::now() - work_start).count();
         save_ms = log_ms = audio_ms = emu_ms = draw_ms = present_ms = 0;
-        if (events.quit || events.terminating || quit_to_menu()) break;
+        // The system ending the process cannot be asked; the game's own exit
+        // (quit_to_menu) can, so it goes through the same dialog as the rest.
+        if (events.terminating) break;
+        if (quit_to_menu() && !leaving) leaving = 3;
+        read_fault = save_test.reading_fails(tick);
+        save::store_faults().close = save_test.writing_fails(tick);
+        const bool menu_leave = menu.take_leave();
+        if (events.quit || menu_leave) {
+            if (menu_leave) {
+                log.line("frame %u: pause menu: %s", tick,
+                         plan.from_launcher ? "back to the launcher confirmed" : "quit confirmed");
+            }
+            if (!leaving) leaving = menu_leave ? 2 : 1;
+        }
+        if (leaving) {
+            // Progress that cannot be written is not given up without asking: the
+            // menu says so and offers Retry or Leave without saving.
+            const int choice = menu.take_unsaved();   // 0 nothing yet, 1 retry, 2 leave, 3 could not ask
+            bool done = false;
+            if (choice == 2 || choice == 3) {
+                log.line(choice == 2 ? "frame %u: left without saving, by the player's choice"
+                                     : "frame %u: the menu cannot ask; leaving with progress not saved",
+                         tick);
+                done = true;
+            } else if (choice == 1 || !leave_tried) {
+                leave_tried = true;
+                const std::vector<unsigned> ids = unsaved_players();
+                merge(ids);
+                if (save_trouble()) {
+                    if (choice == 1) log.line("frame %u: save retried, still failing", tick);
+                    // A menu that cannot be drawn cannot ask: leave, and say so.
+                    if (!menu.ask_unsaved()) {
+                        log.line("frame %u: the menu cannot ask; leaving with progress not saved", tick);
+                        done = true;
+                    }
+                } else {
+                    for (unsigned id : ids) {   // written: the final merge has nothing to add
+                        pending[id] = false;
+                        session.machine(id).bus.save().clear_dirty();
+                    }
+                    done = true;
+                }
+            }
+            if (done) {
+                if (leaving == 2 && plan.from_launcher) request_quit_to_menu();
+                break;
+            }
+        }
+        if (menu.open() != menu_was_open) {
+            menu_was_open = menu.open();
+            log.line("frame %u: pause menu %s", tick, menu_was_open ? "opened" : "closed");
+            if (!menu_was_open) {
+                for (ReleaseGate& gate : gates) gate.arm();
+            }
+        }
+        // What the menu changed, applied to the window one setting at a time.
+        const PauseMenu::Display& wanted = menu.display();
+        if (wanted.fullscreen != shown.fullscreen) {
+            window.set_fullscreen(wanted.fullscreen ? 1 : 0);
+            log.line("pause menu: fullscreen %d", window.fullscreen());
+        }
+        if (wanted.window_scale != shown.window_scale && !window.fullscreen()) {
+            window.set_surface_size(native_w, native_h);   // the scale steps are in views
+            window.adjust_scale(wanted.window_scale - window.window_scale());
+            log.line("pause menu: window scale %d", window.window_scale());
+        }
+        if (wanted.integer_scale != shown.integer_scale) {
+            canvas_w = 0;   // lay the views out again
+            log.line("pause menu: image size %s", wanted.integer_scale ? "integer" : "fit");
+        }
+        if (wanted.screen != shown.screen) {
+            window.set_screen_model(kScreenModels[wanted.screen]);
+            log.line("pause menu: screen \"%s\"", kScreenModels[wanted.screen]);
+        }
+        if (wanted.fps != shown.fps) {
+            window.set_fps_readout(wanted.fps);
+            log.line("pause menu: fps readout %d", wanted.fps ? 1 : 0);
+        }
+        shown = wanted;
         if (events.toggle_pause) {
             paused = !paused;
             waiting_for_pad = false;
@@ -481,26 +718,57 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         if (events.volume_up) window.set_volume(window.volume() + 5);
         if (events.volume_down) window.set_volume(window.volume() - 5);
         if (events.toggle_fps) window.set_fps_readout(!window.fps_readout());
+        // While closed, the menu follows what the hotkeys change.
+        if (!menu.open()) {
+            shown.fullscreen = window.fullscreen() != 0;
+            shown.window_scale = window.window_scale();
+            shown.fps = window.fps_readout();
+            menu.set_display(shown);
+        }
 
         // A player whose controller dropped out waits with the game paused
         // until it is back; the pause key overrides that either way.
+        bool retitle = false;
         if (seats.poll()) {
             const int missing = seats.missing();
             if (missing >= 0) {
                 if (!paused) waiting_for_pad = paused = true;
-                window.set_title((title + " - Player " + std::to_string(missing + 1) +
-                                  ": reconnect the controller").c_str());
-            } else {
-                if (waiting_for_pad) waiting_for_pad = paused = false;
-                window.set_title(title.c_str());
+            } else if (waiting_for_pad) {
+                waiting_for_pad = paused = false;
             }
+            retitle = true;
+        }
+        // Once when progress cannot be written, and once when it can again (the
+        // merge, further down, asks again by itself); not at every attempt.
+        const bool save_alert = std::any_of(save_failed.begin(), save_failed.end(),
+                                            [](bool failed) { return failed; });
+        if (save_alert != save_alert_shown) {
+            save_alert_shown = save_alert;
+            menu.set_save_problem(save_alert);
+            retitle = true;
+        }
+        if (retitle) {
+            std::string text = title;
+            if (const int missing = seats.missing(); missing >= 0) {
+                text += " - Player " + std::to_string(missing + 1) + ": reconnect the controller";
+            }
+            if (save_alert) {
+                text += std::string(" - ") + ui::tr("Progress could not be saved; trying again",
+                                                    "No se pudo guardar el progreso; se reintenta");
+            }
+            window.set_title(text.c_str());
         }
 
-        if (!paused) {
+        menu.set_missing_player(seats.missing());
+        // No GBA runs while paused or while the menu is up: play goes on from
+        // the same frame.
+        const bool frozen = paused || menu.open();
+        if (!frozen) {
             for (unsigned id = 0; id < players; ++id) buttons[id] = seats.buttons(id);
             if (plan.keyboard >= 0 && plan.keyboard < static_cast<int>(players)) {
                 buttons[plan.keyboard] |= static_cast<std::uint16_t>(~events.keyinput & 0x3FF);
             }
+            for (unsigned id = 0; id < players; ++id) buttons[id] = gates[id].pass(buttons[id]);
             if (!script.empty()) {
                 const auto& row = script[std::min<std::size_t>(tick, script.size() - 1)];
                 for (unsigned id = 0; id < players; ++id) buttons[id] |= row[id];
@@ -547,6 +815,20 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
             for (unsigned id = 1; id < players; ++id) session.machine(id).bus.audio().discard_output();
             audio_ms = since(audio_start);
 
+            if (save_test.player >= 0 && tick == save_test.change_frame &&
+                static_cast<unsigned>(save_test.player) < players) {
+                const unsigned id = static_cast<unsigned>(save_test.player);
+                auto& eeprom = session.machine(id).bus.save();
+                auto image = save::Image::from_sav(eeprom.eeprom_bytes());
+                const int its_slot = save::place(plan.save_path, plan.file[id]).slot;
+                if (image && image->rename(its_slot, save_test.name)) {
+                    const auto bytes = image->sav_bytes();
+                    eeprom.load_eeprom_bytes(bytes.data(), bytes.size());
+                    pending[id] = true;   // as a write of the game would leave it
+                    quiet[id] = 0;
+                    log.line("test: player %u's file renamed %s", id + 1, save_test.name.c_str());
+                }
+            }
             std::vector<unsigned> idle;
             for (unsigned id = 0; id < players; ++id) {
                 if (plan.file[id] == kGuestFile) continue;
@@ -562,6 +844,13 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
             }
             const auto save_start = Clock::now();
             merge(idle);
+            // What could not be written is asked again after the next quiet moment.
+            for (unsigned id : idle) {
+                if (save_failed[id]) {
+                    pending[id] = true;
+                    quiet[id] = 0;
+                }
+            }
             save_ms = std::chrono::duration<double, std::milli>(Clock::now() - save_start).count();
         }
 
@@ -574,7 +863,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
                 canvas_h = drawable_h;
                 canvas.assign(static_cast<std::size_t>(canvas_w) * canvas_h * 3, 0);
                 layout = local_layout(static_cast<int>(players), canvas_w, canvas_h, view_w, kHeight,
-                                      plan.integer_scale);
+                                      shown.integer_scale);
                 scaler.resize(view_w, kHeight, layout.view[0].w, layout.view[0].h);
                 log.line("window %dx%d, each view %dx%d (%.3fx)", canvas_w, canvas_h, layout.view[0].w,
                          layout.view[0].h, static_cast<double>(layout.view[0].w) / view_w);
@@ -636,7 +925,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
             break;
         }
 
-        if (!paused) {
+        if (!frozen) {
             const double ms = std::chrono::duration<double, std::milli>(Clock::now() - work_start).count();
             timing.add(ms, emu_ms, draw_ms, present_ms);
             all_timing.add(ms, emu_ms, draw_ms, present_ms);
@@ -665,13 +954,8 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         pacer.wait_for_next_frame();
     }
 
-    std::vector<unsigned> unsaved;
-    for (unsigned id = 0; id < players; ++id) {
-        if (pending[id] || session.machine(id).bus.save().dirty()) {
-            if (plan.file[id] != kGuestFile) unsaved.push_back(id);
-        }
-    }
-    merge(unsaved);
+    merge(unsaved_players(), true);
+    save::store_faults().close = false;   // the test aid's, whatever frame the loop ended on
     report("whole session", all_timing);
     if (intervals) {
         const double mean = interval_sum / intervals;
@@ -705,12 +989,12 @@ int run_local(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaNet
 
 }  // namespace
 
-bool valid_local_plan(const LocalPlan& plan, const std::array<save::Slot, save::kSlotCount>& slots) {
+bool valid_local_plan(const LocalPlan& plan, const std::array<save::Slot, save::kFileCount>& slots) {
     if (plan.players < 2 || plan.players > kLocalMaxPlayers) return false;
     if (plan.keyboard < -1 || plan.keyboard >= plan.players) return false;
     for (int a = 0; a < plan.players; ++a) {
         const int file = plan.file[a];
-        if (file != kGuestFile && (file < 0 || file >= save::kSlotCount || !slots[file].used)) return false;
+        if (file != kGuestFile && (file < 0 || file >= save::kFileCount || !slots[file].used)) return false;
         if (plan.pad[a] < kNoPad) return false;
         for (int b = a + 1; b < plan.players; ++b) {
             if (file != kGuestFile && plan.file[b] == file) return false;

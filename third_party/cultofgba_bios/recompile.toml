@@ -1,0 +1,67 @@
+# gba_recompile config for the replacement BIOS in this folder (bios.bin, MIT,
+# see PROVENANCE.md). Used by tools/regen_bios.ps1 / tools/regen_bios.sh.
+# Addresses were read from the image itself: the exception vectors at 0x00,
+# 0x08 and 0x18, and the 43-entry call table the 0x08 handler loads.
+
+[program]
+name         = "Cult-of-GBA replacement BIOS"
+id           = "gba_bios"
+load_address = 0x00000000
+size         = 0x00004000  # 16 KB
+entry_pc     = 0x00000000
+static_resume_all = true   # BIOS instructions can be interrupted and resumed anywhere
+
+[identity]
+sha1 = "756f7e25a6204d224b3cd5212f4db60c85d05889"
+
+[[extra_func]]
+addr = 0x00000000
+mode = "arm"
+name = "bios_reset_vector"
+
+[[extra_func]]
+addr = 0x00000008
+mode = "arm"
+name = "bios_swi_vector"
+note = "runtime_swi() dispatches here"
+
+[[extra_func]]
+addr = 0x00000018
+mode = "arm"
+name = "bios_irq_vector"
+note = "IRQ entry dispatches here"
+
+[[jump_table]]
+addr   = 0x0000017C
+stride = 4
+count  = 43
+format = "abs32"
+entries_mode = "arm"
+
+# Reached only through computed branches the finder does not follow.
+[[extra_func]]
+addr = 0x00000120
+mode = "arm"
+name = "bios_irq_handler_return"
+note = "the cartridge's IRQ handler returns here (add lr, pc, #0; ldr pc)"
+
+[[extra_func]]
+addr = 0x00000268
+mode = "arm"
+name = "bios_cpuset_copy16"
+note = "CpuSet reaches its four loops through a table at 0x250"
+
+[[extra_func]]
+addr = 0x00000280
+mode = "arm"
+name = "bios_cpuset_fill16"
+
+[[extra_func]]
+addr = 0x00000298
+mode = "arm"
+name = "bios_cpuset_copy32"
+
+[[extra_func]]
+addr = 0x000002B0
+mode = "arm"
+name = "bios_cpuset_fill32"

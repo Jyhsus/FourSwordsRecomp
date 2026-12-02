@@ -5,13 +5,15 @@
 //                    [--local-keyboard 1-4|none] [--local-view 3:2|16:9]
 //                    [game.toml]
 //
-// The player supplies their own GBA BIOS and their own USA cartridge dump
-// ("A Link to the Past & Four Swords", game code AZLE). Both are hash-checked
-// before any game code runs. Windowed play opens the recomp-ui launcher first,
-// then the file screen (src/fs_slots_ui.cpp); quitting Four Swords comes back
-// to the launcher (docs/DESIGN.md section 8.1). The file screen's Multiplayer
-// button starts local split-screen play (src/fs_local.cpp, section 10); what
-// is chosen on its Local page is kept between runs (src/fs_prefs.h).
+// The player supplies their own USA cartridge dump ("A Link to the Past &
+// Four Swords", game code AZLE), hash-checked before any game code runs. The
+// GBA BIOS is a replacement built into the program (section 8.2, fs_bios.h);
+// only the -DFSR_FREE_BIOS=OFF reference build asks for a retail dump. Windowed play opens the recomp-ui launcher with
+// the Sala pages (src/fs_sala.cpp, docs/DESIGN.md section 12): Home, Settings
+// and the file screen (src/fs_slots_ui.cpp) in one window; quitting Four Swords
+// comes back to it (section 8.1). Local play starts local split-screen play
+// (src/fs_local.cpp, section 10); what is chosen on its Local page is kept
+// between runs (src/fs_prefs.h).
 
 #include <algorithm>
 #include <array>
@@ -19,12 +21,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "fsr_revision.h"
 #include "fs_sysinfo.h"
 #include "runtime.h"
+#include "fs_bios.h"
 #include "fs_boot.h"
 #include "fs_save.h"
 #if defined(GBAGAME_NETPLAY)
@@ -33,8 +37,12 @@
 #endif
 #if defined(GBAGAME_RECOMP_UI)
 #include "game_launcher_boot.h"
+#include "asset_picker.h"
+#include "fs_modes.h"
 #include "fs_prefs.h"
+#include "fs_sala.h"
 #include "fs_slots_ui.h"
+#include "fs_ui_prefs.h"
 #endif
 
 namespace {
@@ -90,7 +98,7 @@ std::filesystem::path save_path_argument(const std::vector<std::string>& args) {
 
 #if defined(GBAGAME_RECOMP_UI)
 // Removes "--local LIST" from args (section 10): 2-4 comma-separated players,
-// each a file 1-3 or "guest". plan.players stays 0 when absent; false on a
+// each a file 1-4 or "guest". plan.players stays 0 when absent; false on a
 // bad value.
 bool take_local_argument(std::vector<std::string>& args, fsr::LocalPlan& plan) {
     plan.players = 0;
@@ -108,7 +116,8 @@ bool take_local_argument(std::vector<std::string>& args, fsr::LocalPlan& plan) {
             if (players == fsr::kLocalMaxPlayers) return false;
             if (item == "guest") {
                 plan.file[players++] = fsr::kGuestFile;
-            } else if (item.size() == 1 && item[0] >= '1' && item[0] <= '3') {
+            } else if (item.size() == 1 && item[0] >= '1' &&
+                       item[0] < '1' + fsr::save::kFileCount) {
                 plan.file[players++] = item[0] - '1';
             } else {
                 return false;
@@ -148,6 +157,22 @@ bool interactive(const std::vector<std::string>& args) {
     const char* env = std::getenv("GBARECOMP_NO_LAUNCHER");
     return !(env && env[0] && env[0] != '0');
 }
+
+// The player's ROM for the file screen's own window, where no launcher has named
+// it: the one in rom.cfg, else a file dialog, as run_game() resolves it. "" when
+// none is chosen; any other dump is refused, since a new .sav is built from it.
+std::string find_rom(const char* argv0) {
+    gbarecomp::AssetSpec spec;
+    spec.display_name = "game ROM";
+    spec.dialog_filter = "GBA ROM (*.gba;*.GBA)\0*.gba;*.GBA\0All Files (*.*)\0*.*\0";
+    spec.dialog_title = "Select the game ROM (.gba)";
+    spec.cache_filename = "rom.cfg";
+    spec.expected_sha1 = kRomSha1;
+    spec.expected_crc32 = kRomCrc32;
+    spec.hash_mismatch_is_error = true;
+    const gbarecomp::AssetResult found = gbarecomp::resolve_asset("", spec, argv0);
+    return found.ok ? found.path : std::string();
+}
 #endif
 }  // namespace
 
@@ -161,15 +186,19 @@ int main(int argc, char** argv) {
             std::printf("FourSwordsRecomp v%s\ncommit %s%s\nengine %s, patches %s\n", FSR_VERSION,
                         FSR_GIT_COMMIT, FSR_GIT_DIRTY ? " (with local changes)" : "",
                         FSR_ENGINE_COMMIT, FSR_ENGINE_PATCHES);
+            std::printf(fsr::builtin_bios().empty()
+                            ? "REFERENCE BUILD: uses your own retail GBA BIOS, do not distribute\n"
+                            : "BIOS: replacement built in (Cult-of-GBA, MIT, (c) DenSinH and fleroviux)\n");
             return 0;
         }
         if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
             std::printf("FourSwordsRecomp [--bios <path>] [--rom <path>] [--slot 1-3]\n"
                         "                 [--local 1,guest,...] [game.toml]\n"
-                        "Needs your own GBA BIOS and your own USA AZLE cartridge dump.\n"
+                        "Needs your own USA AZLE cartridge dump%s.\n"
                         "--slot starts that cartridge file directly in Four Swords.\n"
                         "--local starts 2-4 linked GBAs in split screen, one file\n"
-                        "(1-3, each at most once) or guest per player. Player N uses\n"
+                        "(1-4, each at most once) or guest per player; file 4 is kept in\n"
+                        "<save>.file4.sav. Player N uses\n"
                         "controller N (by its player light); --local-keyboard gives the\n"
                         "keyboard to a player too (default 1). --local-scale integer\n"
                         "keeps whole-number pixels; fit (default) fills the window.\n"
@@ -177,7 +206,8 @@ int main(int argc, char** argv) {
                         "(experimental); 3:2 is the original picture.\n"
                         "The file screen's Multiplayer > Local page keeps its choices in\n"
                         "fsr_local_settings.ini next to the program; the --local-* flags\n"
-                        "override them. --local itself never reads or writes that file.\n");
+                        "override them. --local itself never reads or writes that file.\n",
+                        fsr::builtin_bios().empty() ? " and your own GBA BIOS" : "");
             return 0;
         }
     }
@@ -202,6 +232,11 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--slot: file %d is empty\n", slot + 1);
             return 1;
         }
+        // The game reads the file on disk: it must not find what it would drop.
+        if (!fsr::save::recover_on_disk(save_path_argument(args), &error)) {
+            std::fprintf(stderr, "--slot: %s\n", error.c_str());
+            return 1;
+        }
         fsr::set_boot_slot(slot);
     }
 
@@ -209,7 +244,7 @@ int main(int argc, char** argv) {
     // Section 10: local split-screen multiplayer without the launcher.
     fsr::LocalPlan local;
     if (!take_local_argument(args, local)) {
-        std::fprintf(stderr, "--local needs 2 to 4 players: 1, 2, 3 or guest, comma-separated\n");
+        std::fprintf(stderr, "--local needs 2 to 4 players: 1 to 4 or guest, comma-separated\n");
         return 1;
     }
     const std::string local_scale = take_value_argument(args, "--local-scale");
@@ -229,9 +264,7 @@ int main(int argc, char** argv) {
     fsr::prefs::apply_flags(local_flags, local);
     if (local.players) {
         local.save_path = save_path_argument(args);
-        std::array<fsr::save::Slot, fsr::save::kSlotCount> slots{};
-        if (const auto image = fsr::save::Image::load(local.save_path)) slots = image->slots();
-        if (slot >= 0 || !fsr::valid_local_plan(local, slots)) {
+        if (slot >= 0 || !fsr::valid_local_plan(local, fsr::save::files(local.save_path))) {
             std::fprintf(stderr, "--local: every file must be in use, and played once; no --slot\n");
             return 1;
         }
@@ -248,6 +281,13 @@ int main(int argc, char** argv) {
     try { gbarecomp::parse_gba_netplay_arguments(args, *opts.netplay); }
     catch (const std::exception& e) { std::fprintf(stderr, "netplay: %s\n", e.what()); return 1; }
 #endif
+
+    // Section 8.2: with the replacement BIOS built in, no BIOS file is asked
+    // for, read or remembered.
+    if (const auto bios = fsr::builtin_bios(); !bios.empty()) {
+        opts.builtin_bios      = bios.data();
+        opts.builtin_bios_size = bios.size();
+    }
 
     opts.builtin_game_name  = "The Legend of Zelda: Four Swords (USA)";
     opts.builtin_rom_sha1   = kRomSha1;
@@ -280,16 +320,62 @@ int main(int argc, char** argv) {
     fsr::LocalPlan last_local;
     if (from_launcher) fsr::prefs::load(prefs_file, last_local);
     fsr::prefs::apply_flags(local_flags, last_local);
+    // The launcher's theme and language (fs_ui_prefs.h), next to the program.
+    const std::filesystem::path ui_file =
+        prefs_file.parent_path() / fsr::ui::kFileName;
     for (;;) {
         std::vector<std::string> run_args = args;
-        if (reopen_launcher) run_args.push_back("--launcher");
-        if (game_launcher_preboot(run_args, opts)) return 0;   // user quit the launcher
+        // "Skip the launcher" would lead straight to single player: while that
+        // mode is closed the launcher is shown anyway, and the saved choice kept.
+        if (reopen_launcher || (from_launcher && !fsr::kSinglePlayerOffered)) {
+            run_args.push_back("--launcher");
+        }
+        // Section 12: Home, Settings and the file screen are pages of the
+        // launcher's window; `chosen` is what the player picked there.
+        fsr::sala::Result chosen;
+        {
+            std::optional<fsr::sala::Launcher> pages;
+            if (interactive(args)) {
+                fsr::sala::Setup setup;
+                setup.ui_file = ui_file;
+                setup.local = last_local;
+                setup.fixed_slot = slot;
+                setup.rom_sha1 = kRomSha1;
+                setup.save_path = [run_args](const std::string& rom) {
+                    std::vector<std::string> with_rom = run_args;
+                    if (!rom.empty()) with_rom.insert(with_rom.end(), {"--rom", rom});
+                    return save_path_argument(with_rom);
+                };
+                pages.emplace(std::move(setup));
+            }
+            if (game_launcher_preboot(run_args, opts)) return 0;   // user quit the launcher
+            if (pages) chosen = pages->result();
+        }
         if (from_launcher && !(opts.netplay && opts.netplay->enabled)) {
             fsr::SlotScreen screen;
             screen.save_path = save_path_argument(run_args);
             screen.rom_path = flag_value(run_args, "--rom");
             screen.local = last_local;
-            const int picked = fsr::run_slot_screen(screen);
+            int picked = chosen.slot;
+            if (chosen.pick == fsr::sala::Pick::Local) {
+                screen.local = chosen.local;
+                screen.local.save_path = screen.save_path;
+                picked = fsr::kSlotScreenLocal;
+            } else if (chosen.pick == fsr::sala::Pick::None) {
+                if (chosen.shown && !fsr::kSinglePlayerOffered) {
+                    reopen_launcher = true;   // nothing picked: back to Home
+                    continue;
+                }
+                // The launcher was skipped (or started the game by another
+                // route): the file screen in its own window, as before.
+                // Only a first .sav needs the ROM here.
+                std::error_code save_error;
+                if (screen.rom_path.empty() &&
+                    !std::filesystem::exists(screen.save_path, save_error)) {
+                    screen.rom_path = find_rom(argv[0]);
+                }
+                picked = fsr::run_slot_screen(screen);
+            }
             if (picked == fsr::kSlotScreenQuit) return 0;
             reopen_launcher = true;
             // Online rooms are the launcher's netplay page.
@@ -304,12 +390,20 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "[fsr] local settings not saved: %s\n", prefs_error.c_str());
                 }
                 gbarecomp::RunOptions local_opts = opts;
-                local_opts.netplay = fsr::make_local_launch(screen.local);
+                fsr::LocalPlan session = screen.local;
+                session.from_launcher = true;
+                local_opts.netplay = fsr::make_local_launch(session);
                 std::vector<char*> av;
                 for (auto& a : run_args) av.push_back(a.data());
                 const int rc = gbarecomp::run_game(static_cast<int>(av.size()), av.data(), local_opts);
                 if (!fsr::quit_to_menu()) return rc;   // window closed, as in single player
                 fsr::set_boot_slot(-1);
+                continue;
+            }
+            // One player: the game reads the file on disk (see --slot above).
+            std::string recover_error;
+            if (!fsr::save::recover_on_disk(screen.save_path, &recover_error)) {
+                std::fprintf(stderr, "[fsr] %s\n", recover_error.c_str());
                 continue;
             }
             fsr::set_boot_slot(picked);

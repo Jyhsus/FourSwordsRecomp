@@ -1,9 +1,14 @@
 #pragma once
 // fs_save.h — host-side view of the AZLE save (64 Kbit EEPROM, 8 KiB .sav).
 //
-// The cartridge's 3 file slots are the launcher's 3 saves (docs/DESIGN.md
+// The cartridge's 3 file slots are the launcher's first 3 saves (docs/DESIGN.md
 // section 8.1). This reads and edits them the way the game does: same
 // checksum, same signatures, same two mirrors. Nothing here runs guest code.
+//
+// The launcher offers a 4th file. The format has no room for it (the table
+// below and its mirror fill the EEPROM, and the game addresses 3 files), so it
+// lives in a .sav of the same format next to the main one, in that .sav's first
+// slot (place()). The main .sav is never changed for it.
 //
 // Layout (offsets in game byte order; the .sav stores every 8-byte EEPROM
 // block reversed): a table of 8 descriptors at 0x0814C654 gives, per entry,
@@ -24,7 +29,8 @@
 
 namespace fsr::save {
 
-constexpr int kSlotCount = 3;
+constexpr int kSlotCount = 3;                 // files in one .sav, as on the cartridge
+constexpr int kFileCount = kSlotCount + 1;    // files offered to the player
 constexpr std::size_t kNameMax = 6;       // characters, as on "ENTER A NAME"
 constexpr std::size_t kImageSize = 0x2000;
 
@@ -47,6 +53,10 @@ public:
     static std::optional<Image> load(const std::filesystem::path& path,
                                      std::string* error = nullptr);
     // Same, from .sav bytes (GbaSave::eeprom_bytes()).
+    //
+    // The game refuses a block whose checksum is 0, and then marks that file
+    // empty (DESIGN section 8.1). Both loads give such a file, or system block,
+    // a checksum it accepts, keeping name and data, in memory only: recovered().
     static std::optional<Image> from_sav(const std::vector<std::uint8_t>& sav,
                                          std::string* error = nullptr);
     // The state the game writes on its first boot with an erased EEPROM. The
@@ -54,8 +64,18 @@ public:
     static std::optional<Image> blank(const std::vector<std::uint8_t>& rom,
                                       std::string* error = nullptr);
 
+    // Replaces the file in one step. If the .sav at `path` needs recovering, it
+    // is first copied to "<name>.before-repair.sav"; failing that, nothing is
+    // written. The bytes go to "<name>.sav.tmp", which is flushed and closed; the
+    // .sav is replaced only if all of that succeeded. On any failure the .sav
+    // stays as it was, the temporary file is removed when it can be, and false
+    // comes back with *error set. A .sav that exists but cannot be read now is never
+    // replaced (error); a path with no file yet is a new save.
     bool store(const std::filesystem::path& path, std::string* error = nullptr) const;
     std::vector<std::uint8_t> sav_bytes() const;  // .sav order, for GbaSave
+
+    bool recovered() const { return recovered_ != 0; }  // loading changed it
+    unsigned recovered_files() const;                   // bit N: file N + 1
 
     std::array<Slot, kSlotCount> slots() const;
 
@@ -79,7 +99,39 @@ public:
 private:
     explicit Image(std::vector<std::uint8_t> bytes) : bytes_(std::move(bytes)) {}
 
-    std::vector<std::uint8_t> bytes_;
+    std::vector<std::uint8_t> bytes_;  // game order
+    unsigned recovered_ = 0;           // one bit per descriptor changed on load
 };
+
+// Where one of the player's files is kept.
+struct Place {
+    std::filesystem::path path;   // the .sav that holds it
+    int slot = 0;                 // its slot in that .sav
+    bool extra = false;           // the 4th file's own .sav
+};
+
+// Test aid (tests/fs_save_test.cpp): makes the next store() calls fail at the
+// step named, as a full disk or a locked folder would. Never set in the program.
+// `close` is judged together with the stream's own state, so a real failed flush
+// is not reproduced here: no portable way to force one (the unusable-temporary
+// test in fs_save_test.cpp is the real failure that can be forced).
+struct StoreFaults {
+    bool backup = false;   // the copy kept before a repair
+    bool close = false;    // the flush and close of the temporary file
+    bool rename = false;   // putting the temporary file in the .sav's place
+};
+StoreFaults& store_faults();
+
+// Writes a recovered .sav back, for a route that hands the file on disk to the
+// game (--slot). True when there is nothing to do.
+bool recover_on_disk(const std::filesystem::path& save, std::string* error = nullptr);
+
+// The 4th file's .sav beside `save`: "name.sav" -> "name.file4.sav".
+std::filesystem::path extra_path(const std::filesystem::path& save);
+// File `file` (0 to kFileCount - 1) of the player whose main .sav is `save`.
+Place place(const std::filesystem::path& save, int file);
+// All of them as the two .sav files have them now; those of a missing or
+// unreadable .sav are not in use.
+std::array<Slot, kFileCount> files(const std::filesystem::path& save);
 
 }  // namespace fsr::save

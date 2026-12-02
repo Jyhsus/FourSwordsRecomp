@@ -261,6 +261,22 @@ void plan_from_settings_file() {
     detach(a); detach(b);
 }
 
+// What is held as play resumes stays out of the game until it is let go; what is
+// pressed after that goes through, the same button included.
+void release_gate() {
+    fsr::ReleaseGate gate;
+    CHECK(gate.pass(kA) == kA);   // not armed: everything goes through
+    gate.arm();
+    CHECK(gate.pass(kA | kUp) == 0);          // both held as play resumes
+    CHECK(gate.pass(kA | kUp | kB) == kB);    // a new press goes through
+    CHECK(gate.pass(kA) == 0);                // Up and B let go, A still held
+    CHECK(gate.pass(0) == 0);
+    CHECK(gate.pass(kA | kUp) == (kA | kUp));   // pressed again
+    gate.arm();
+    CHECK(gate.pass(0) == 0);
+    CHECK(gate.pass(kRight) == kRight);       // nothing was held
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -287,6 +303,7 @@ int main(int, char**) {
     four_players_never_share();
     plan_without_pad_waits();
     plan_from_settings_file();
+    release_gate();
     SDL_Quit();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

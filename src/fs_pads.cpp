@@ -6,6 +6,8 @@
 #include <climits>
 #include <cstdio>
 
+#include "fs_pad_map.h"
+
 namespace fsr {
 namespace {
 
@@ -36,6 +38,7 @@ std::vector<LocalPad> local_pads() {
         const char* name = SDL_GameControllerNameForIndex(device);
         pad.name = name ? name : "Controller";
         pad.guid = device_guid(device);
+        pad.type = SDL_GameControllerTypeForIndex(device);
         pads.push_back(std::move(pad));
     }
     std::stable_sort(pads.begin(), pads.end(), [](const LocalPad& a, const LocalPad& b) {
@@ -160,16 +163,13 @@ int PadSeats::instance(unsigned player) const {
 std::uint16_t PadSeats::buttons(unsigned player) const {
     if (player >= players_) return 0;
     SDL_GameController* pad = seats_[player].pad;
-    if (!pad) return 0;
-    static constexpr SDL_GameControllerButton kMap[10] = {
-        SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
-        SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
-        SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_LEFT,
-        SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-        SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_LEFTSHOULDER};
+    return pad ? pad_buttons(pad) : 0;
+}
+
+std::uint16_t pad_buttons(SDL_GameController* pad) {
     std::uint16_t out = 0;
     for (int bit = 0; bit < 10; ++bit) {
-        if (SDL_GameControllerGetButton(pad, kMap[bit])) out |= 1u << bit;
+        if (SDL_GameControllerGetButton(pad, kPadMap[bit])) out |= 1u << bit;
     }
     const Sint16 x = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
     const Sint16 y = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);

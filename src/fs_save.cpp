@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <system_error>
+#include <utility>
 
 // Reverse-engineered from the save code at 0x08067940-0x080681D0 and the
 // file-select helpers at 0x080111F8-0x08011476; see docs/DESIGN.md section 8.1.
@@ -44,6 +45,11 @@ constexpr std::size_t kNameOffset = 0x08;     // 6 chars, zero-padded to 8
 constexpr std::size_t kNameField = 8;
 constexpr std::size_t kNewFileFlagsOffset = 0x24;  // 1, 1 on a new file
 constexpr std::size_t kStatusOffset = 0x3F;   // 3 when written by the game
+
+// The byte changed when a block's checksum would come out as 0 (write_valid):
+// the second zero after a 6-character name in a file header, and the last name
+// byte of the system block, which the game copies again from the file at boot.
+constexpr std::size_t kSpareOffset = 0x0F;
 
 // System block byte 4: the file AgbMain and mode 6 load.
 constexpr std::size_t kCurrentFileOffset = 4;
@@ -152,16 +158,24 @@ bool encode_name(std::string_view utf8, std::uint8_t (&out)[kNameField], std::st
     return true;
 }
 
-// The game's check (0x08067E18): stored checksum, its negation, signature.
+// What a valid header stores for this data: signature part + data part.
+std::uint16_t block_sum(const std::uint8_t* data, std::size_t size) {
+    std::uint8_t sig[4];
+    std::memcpy(sig, &kSigValid, 4);
+    return static_cast<std::uint16_t>(checksum(sig, 4) + checksum(data, size));
+}
+
+// The game's two checks. 0x08067F28 takes a header only if sum + negation is
+// 0x10000 in 32 bits, so a sum of 0 is never valid; 0x08067E18 then compares
+// sum, negation and signature with the data.
 bool copy_valid(const std::vector<std::uint8_t>& image, std::size_t header,
                 std::size_t data, std::size_t size) {
     const std::uint8_t* h = image.data() + header;
     std::uint32_t sig;
     std::memcpy(&sig, h + 4, 4);
     if (sig != kSigValid) return false;
-    const std::uint16_t want =
-        static_cast<std::uint16_t>(checksum(h + 4, 4) + checksum(image.data() + data, size));
-    return read16(h) == want && static_cast<std::uint16_t>(read16(h + 2) + want) == 0;
+    const std::uint16_t want = block_sum(image.data() + data, size);
+    return want != 0 && read16(h) == want && read16(h) + read16(h + 2) == 0x10000;
 }
 
 // Same order the game reads in (0x08067CBC): A, B, then the mirror's A, B.
@@ -179,20 +193,62 @@ const std::uint8_t* find_valid(const std::vector<std::uint8_t>& image, int index
 }
 
 // Writes copy A at both mirrors with a valid header, like 0x08067BBC when the
-// EEPROM write succeeds.
-void write_valid(std::vector<std::uint8_t>& image, int index, const std::uint8_t* data) {
+// EEPROM write succeeds. The game also writes a sum of 0, which it then refuses
+// to load; here the spare byte is changed first, and any other value of that one
+// byte gives another sum. Only for entries 4-7.
+void write_valid(std::vector<std::uint8_t>& image, int index, const std::uint8_t* source) {
     const Descriptor& d = kDescriptors[index];
+    std::vector<std::uint8_t> data(source, source + d.size);
+    if (block_sum(data.data(), data.size()) == 0) data[kSpareOffset] ^= 1;
     std::uint8_t header[kHeaderSize];
     std::memcpy(header + 4, &kSigValid, 4);
-    const std::uint16_t sum =
-        static_cast<std::uint16_t>(checksum(header + 4, 4) + checksum(data, d.size));
+    const std::uint16_t sum = block_sum(data.data(), data.size());
     const std::uint16_t neg = static_cast<std::uint16_t>(-sum);
     header[0] = sum & 0xFF; header[1] = sum >> 8;
     header[2] = neg & 0xFF; header[3] = neg >> 8;
     for (std::size_t base : {std::size_t{0}, kMirror}) {
-        std::memmove(image.data() + base + d.data_a, data, d.size);
+        std::memcpy(image.data() + base + d.data_a, data.data(), d.size);
         std::memcpy(image.data() + base + d.header_a, header, kHeaderSize);
     }
+}
+
+// The data of a block the game lost, or would lose, to a sum of 0, else nullptr:
+// its header still says valid with 0/0, or the game has already marked it INIT
+// over data whose sum is 0. Erased blocks (DelF) are left alone.
+const std::uint8_t* find_zero_sum(const std::vector<std::uint8_t>& image, int index) {
+    const Descriptor& d = kDescriptors[index];
+    for (std::size_t base : {std::size_t{0}, kMirror}) {
+        for (const auto& [header, data] : {std::pair{d.header_a, d.data_a}, std::pair{d.header_b, d.data_b}}) {
+            if (header == kNone) continue;
+            const std::uint8_t* h = image.data() + base + header;
+            const std::uint8_t* body = image.data() + base + data;
+            if (block_sum(body, d.size) != 0) continue;
+            std::uint32_t sig;
+            std::memcpy(&sig, h + 4, 4);
+            if (sig == kSigValid && read16(h) == 0 && read16(h + 2) == 0) return body;
+            // A file only: the game writes INIT over a file it refused.
+            if (index != kSystemDescriptor && std::memcmp(h + 4, kSigInit, 4) == 0 &&
+                read16(h) == kNone && read16(h + 2) == kNone && body[kNameOffset] != 0) {
+                return body;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// Gives those blocks a header the game accepts, keeping name and data. Returns
+// one bit per descriptor changed.
+unsigned recover(std::vector<std::uint8_t>& image) {
+    unsigned changed = 0;
+    for (int index = kFirstFileDescriptor; index <= kSystemDescriptor; ++index) {
+        if (find_valid(image, index)) continue;
+        if (const std::uint8_t* data = find_zero_sum(image, index)) {
+            const std::vector<std::uint8_t> copy(data, data + kDescriptors[index].size);
+            write_valid(image, index, copy.data());
+            changed |= 1u << index;
+        }
+    }
+    return changed;
 }
 
 // INIT / DelF headers carry 0xFFFF in both checksum fields (0x0814C618).
@@ -256,7 +312,14 @@ std::optional<Image> Image::from_sav(const std::vector<std::uint8_t>& sav, std::
     }
     std::vector<std::uint8_t> raw = sav;
     for (std::size_t i = 0; i < raw.size(); i += 8) std::reverse(raw.begin() + i, raw.begin() + i + 8);
-    return Image(std::move(raw));
+    const unsigned changed = recover(raw);
+    Image image(std::move(raw));
+    image.recovered_ = changed;
+    return image;
+}
+
+unsigned Image::recovered_files() const {
+    return (recovered_ >> kFirstFileDescriptor) & ((1u << kSlotCount) - 1);
 }
 
 std::optional<Image> Image::blank(const std::vector<std::uint8_t>& rom, std::string* error) {
@@ -283,21 +346,82 @@ std::vector<std::uint8_t> Image::sav_bytes() const {
     return raw;
 }
 
+StoreFaults& store_faults() {
+    static StoreFaults faults;
+    return faults;
+}
+
 bool Image::store(const std::filesystem::path& path, std::string* error) const {
+    // A save that needs recovering is kept as it was before it is replaced. The copy
+    // this call makes is removed again if a later step fails, so a caller that asks
+    // again (a session retrying) does not pile up copies of the same file.
+    std::filesystem::path made;
+    const auto undo_copy = [&made] {
+        if (made.empty()) return;
+        std::error_code gone;
+        std::filesystem::remove(made, gone);
+    };
+    // A .sav that is there but cannot be read now is never replaced (it may be a
+    // good save held by something else, or damaged): that is an error. A path with
+    // no file yet is a new save.
+    const auto old = Image::load(path);
+    if (!old) {
+        std::error_code there_ec;
+        const bool there = std::filesystem::exists(path, there_ec);
+        if (there || there_ec) {
+            set_error(error, "cannot read the existing " + path.string() + ", so it is not replaced");
+            return false;
+        }
+    }
+    if (old && old->recovered()) {
+        std::error_code ec;
+        std::filesystem::path kept;
+        for (int n = 1; n == 1 || std::filesystem::exists(kept, ec); ++n) {
+            kept = path.parent_path() / path.stem();
+            kept += ".before-repair" + (n > 1 ? "-" + std::to_string(n) : std::string()) + ".sav";
+        }
+        const bool existed = std::filesystem::exists(kept, ec);   // just before the copy
+        if (store_faults().backup || !std::filesystem::copy_file(path, kept, ec)) {
+            // Only a copy this call may have started is removed: one that was already
+            // there is an earlier backup and stays.
+            if (!existed && ec != std::errc::file_exists) {
+                std::error_code gone;
+                std::filesystem::remove(kept, gone);
+            }
+            set_error(error, "cannot keep a copy of " + path.string() + ": " +
+                                 (ec ? ec.message() : std::string("forced failure")));
+            return false;
+        }
+        made = kept;
+    }
     const std::vector<std::uint8_t> raw = sav_bytes();
     std::filesystem::path tmp = path;
     tmp += ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
-        if (!out) {
+        // The data may still sit in the stream's buffer: the failure of a full disk
+        // shows at the flush, so close first and judge after.
+        out.close();
+        if (!out || store_faults().close) {
+            out.clear();
+            std::error_code gone;
+            std::filesystem::remove(tmp, gone);   // the .sav is untouched either way
+            undo_copy();
             set_error(error, "cannot write " + tmp.string());
             return false;
         }
     }
     std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
+    if (store_faults().rename) {
+        ec = std::make_error_code(std::errc::io_error);
+    } else {
+        std::filesystem::rename(tmp, path, ec);
+    }
     if (ec) {
+        std::error_code gone;
+        std::filesystem::remove(tmp, gone);
+        undo_copy();
         set_error(error, "cannot replace " + path.string() + ": " + ec.message());
         return false;
     }
@@ -383,6 +507,32 @@ void Image::copy_file(const Image& from, int slot) {
             copy(d.data_b, d.size);
         }
     }
+}
+
+std::filesystem::path extra_path(const std::filesystem::path& save) {
+    std::filesystem::path path = save.parent_path() / save.stem();
+    path += ".file4.sav";
+    return path;
+}
+
+bool recover_on_disk(const std::filesystem::path& save, std::string* error) {
+    const auto image = Image::load(save);
+    return !image || !image->recovered() || image->store(save, error);
+}
+
+Place place(const std::filesystem::path& save, int file) {
+    if (file == kSlotCount) return {extra_path(save), 0, true};
+    return {save, file, false};   // a number out of range is refused by Image
+}
+
+std::array<Slot, kFileCount> files(const std::filesystem::path& save) {
+    std::array<Slot, kFileCount> out{};
+    if (const auto image = Image::load(save)) {
+        const auto slots = image->slots();
+        std::copy(slots.begin(), slots.end(), out.begin());
+    }
+    if (const auto image = Image::load(extra_path(save))) out[kSlotCount] = image->slots()[0];
+    return out;
 }
 
 }  // namespace fsr::save

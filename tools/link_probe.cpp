@@ -1,12 +1,14 @@
 // link_probe.cpp — M3: two (to four) virtual GBAs on one GbaLinkHub cable,
 // in one process, with no network (docs/DESIGN.md section 7, M3).
 //
-//   FourSwordsLinkProbe --rom R --bios B --out PREFIX --frames N
+//   FourSwordsLinkProbe --rom R [--bios B] --out PREFIX --frames N
 //       --save0 A.sav --save1 B.sav [--save2 .. --save3 ..]
 //       [--slot 1-3] [--inputs FILE] [--shots F,F,..] [--trace K]
 //       [--load PREFIX.state] [--wide W [--room 1] [--no-raster 1]] [--dump 1] [--oam-log F] [--map-log F] [--poke F:ADDR:BYTE,...]
 //       [--states F,F,..] [--start F]
 //
+// --bios is only for the -DFSR_FREE_BIOS=OFF reference build, which needs the
+// retail dump; the default build uses its built-in BIOS and refuses the option.
 // Every machine runs the same generated code and the same fs_boot hooks as
 // the game executable; --slot boots every machine into that file of its own
 // save. --inputs lines are "frame buttons0 buttons1 ..." (pressed = 1, GBA
@@ -39,6 +41,7 @@
 #include <string>
 #include <vector>
 
+#include "fs_bios.h"
 #include "fs_boot.h"
 #include "fs_save.h"
 #include "fs_wide.h"
@@ -153,7 +156,8 @@ Args parse(int argc, char** argv) {
         } else throw std::runtime_error("unknown option " + k);
     }
     while (!a.saves.empty() && a.saves.back().empty()) a.saves.pop_back();
-    if (a.rom.empty() || a.bios.empty() || a.out.empty() || !a.frames || a.saves.size() < 2)
+    if (a.rom.empty() || (a.bios.empty() && fsr::builtin_bios().empty()) || a.out.empty() ||
+        !a.frames || a.saves.size() < 2)
         throw std::runtime_error("usage: see the header of tools/link_probe.cpp");
     return a;
 }
@@ -193,8 +197,14 @@ int main(int argc, char** argv) {
         const auto rom_sha1 = gba::sha1(rom.data(), rom.size()).hex();
         gba::GbaBios bios;
         std::string error;
-        if (!bios.load_from_file(a.bios.c_str(), gba::GbaBios::kExpectedSha1, &error))
+        if (const auto builtin = fsr::builtin_bios(); !builtin.empty()) {
+            if (!a.bios.empty())
+                throw std::runtime_error("this build has its own BIOS; leave out --bios");
+            if (!bios.load_from_memory(builtin.data(), builtin.size(), &error))
+                throw std::runtime_error(error);
+        } else if (!bios.load_from_file(a.bios.c_str(), gba::GbaBios::kExpectedSha1, &error)) {
             throw std::runtime_error(error);
+        }
 
         fsr::set_boot_slot(a.slot);
 

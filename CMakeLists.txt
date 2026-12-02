@@ -59,6 +59,12 @@ if(NOT _gbarecomp_host_window_h MATCHES "set_gamepad_enabled")
         "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
         "../patches/gbarecomp/0003-host-window-gamepad-switch.patch (see patches/README.md)")
 endif()
+# 0007 is written on top of 0003, so it is checked after it.
+if(NOT _gbarecomp_host_window_h MATCHES "set_host_ui")
+    message(FATAL_ERROR
+        "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
+        "../patches/gbarecomp/0007-host-window-host-ui.patch (see patches/README.md)")
+endif()
 file(READ "${GBARECOMP_ROOT}/src/gba/gba_ppu.cpp" _gbarecomp_ppu_cpp)
 if(NOT _gbarecomp_ppu_cpp MATCHES "no_candidate")
     message(FATAL_ERROR
@@ -71,6 +77,51 @@ if(NOT _gbarecomp_ppu_cpp MATCHES "by_tile_row")
         "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
         "../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch (see patches/README.md)")
 endif()
+file(READ "${GBARECOMP_ROOT}/src/runtime/runtime.h" _gbarecomp_runtime_h)
+if(NOT _gbarecomp_runtime_h MATCHES "builtin_bios")
+    message(FATAL_ERROR
+        "gbarecomp lacks a local patch. Run: git -C gbarecomp apply "
+        "../patches/gbarecomp/0008-runtime-builtin-bios.patch (see patches/README.md)")
+endif()
+
+# ── GBA BIOS (DESIGN section 8.2) ──
+# Default: the recompiled code of a freely licensed replacement BIOS is linked
+# and its image built into the program, so the player supplies only the ROM and
+# no Nintendo code is in the executable. OFF is the reference build: it links
+# the developer's own recompiled retail BIOS and asks for that file at run time.
+# An executable from an OFF build must not be distributed.
+option(FSR_FREE_BIOS "Build in the replacement BIOS (the player needs only the ROM)" ON)
+set(FSR_BIOS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cultofgba_bios")
+set(FSR_BIOS_GENERATED "${CMAKE_CURRENT_SOURCE_DIR}/generated_bios_open")
+if(FSR_FREE_BIOS)
+    if(NOT EXISTS "${FSR_BIOS_GENERATED}/bios_recompiled.cpp")
+        message(FATAL_ERROR
+            "No recompiled replacement BIOS in ${FSR_BIOS_GENERATED}. Build "
+            "gba_recompile and run tools/regen_bios.ps1 (Windows) or tools/regen_bios.sh.")
+    endif()
+    set(GBARECOMP_GENERATED_BIOS_DIR "${FSR_BIOS_GENERATED}" CACHE PATH
+        "Directory containing locally generated BIOS recompilation sources" FORCE)
+    # The image goes into a header; it must be the one recompile.toml names.
+    file(SHA1 "${FSR_BIOS_DIR}/bios.bin" _fsr_bios_sha1)
+    if(NOT _fsr_bios_sha1 STREQUAL "756f7e25a6204d224b3cd5212f4db60c85d05889")
+        message(FATAL_ERROR "${FSR_BIOS_DIR}/bios.bin is not the pinned image (SHA-1 ${_fsr_bios_sha1})")
+    endif()
+    file(READ "${FSR_BIOS_DIR}/bios.bin" _fsr_bios_hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _fsr_bios_bytes "${_fsr_bios_hex}")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fsr_generated/fsr_bios_data.h"
+        CONTENT "// Generated from third_party/cultofgba_bios/bios.bin (MIT).
+#pragma once
+#include <cstdint>
+namespace fsr { inline constexpr std::uint8_t kBiosImage[] = {@_fsr_bios_bytes@}; }
+"
+        @ONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FSR_BIOS_DIR}/bios.bin")
+    message(STATUS "FourSwordsRecomp: replacement BIOS built in")
+else()
+    unset(GBARECOMP_GENERATED_BIOS_DIR CACHE)
+    message(STATUS "FourSwordsRecomp: REFERENCE build with your own retail BIOS - do not distribute")
+endif()
+
 add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
 
 # ── Generated cartridge code (local only, derived from the player's ROM) ──
@@ -90,7 +141,13 @@ add_library(fsr_game OBJECT
     src/fs_boot.cpp
     src/fs_save.cpp
     src/fs_wide.cpp
+    src/fs_bios.cpp
     ${GAME_GENERATED_SOURCES})
+if(FSR_FREE_BIOS)
+    set_property(SOURCE src/fs_bios.cpp APPEND PROPERTY COMPILE_DEFINITIONS FSR_FREE_BIOS=1)
+    set_property(SOURCE src/fs_bios.cpp APPEND PROPERTY
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/fsr_generated")
+endif()
 target_include_directories(fsr_game PUBLIC
     src
     "${GBARECOMP_ROOT}/src/armv4t"
@@ -154,6 +211,13 @@ target_compile_definitions(FourSwordsRecomp PRIVATE
     GBARECOMP_DEFAULT_DEBUG_PORT=19890
     GBARECOMP_WINDOW_TITLE="FourSwordsRecomp"
     GBARECOMP_DEFAULT_GAME_CONFIG="game.toml")
+# The replacement BIOS's licence travels with the executable.
+if(FSR_FREE_BIOS)
+    add_custom_command(TARGET FourSwordsRecomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:FourSwordsRecomp>/licenses"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_BIOS_DIR}/LICENSE"
+            "$<TARGET_FILE_DIR:FourSwordsRecomp>/licenses/cultofgba_bios.txt")
+endif()
 
 if(GBARECOMP_NETPLAY)
     target_link_libraries(FourSwordsRecomp PRIVATE gbarecomp_netplay)
@@ -170,8 +234,18 @@ endif()
 # ── Launcher (recomp-ui): ROM/BIOS picker with SHA-1 check, settings, netplay lobby ──
 if(GBAGAME_RECOMP_UI)
     include(${RECOMP_UI_ROOT}/recomp_ui.cmake)
-    # The file screen (section 8.1) uses the launcher's SDL2 + ImGui build.
-    add_library(game_launcher_ui STATIC src/game_launcher_boot.cpp src/fs_slots_ui.cpp)
+    # Local launcher patch waiting for upstream (patches/README.md).
+    file(READ "${RECOMP_UI_ROOT}/src/common/launcher_backend.h" _recomp_ui_backend_h)
+    if(NOT _recomp_ui_backend_h MATCHES "launcher_backend_browse_rom")
+        message(FATAL_ERROR
+            "recomp-ui lacks a local patch. Run: git -C recomp-ui apply "
+            "../patches/recomp-ui/0001-launcher-host-ui.patch (see patches/README.md)")
+    endif()
+    # The file screen (section 8.1) and the launcher's Sala pages (section 12)
+    # use the launcher's SDL2 + ImGui build.
+    add_library(game_launcher_ui STATIC src/game_launcher_boot.cpp src/fs_slots_ui.cpp
+        src/fs_sala.cpp src/fs_controls.cpp src/fs_motion.cpp src/fs_ui_prefs.cpp
+        src/fs_link_sprites.cpp src/fs_link_portraits.cpp src/fs_activity.cpp)
     target_include_directories(game_launcher_ui PRIVATE
         "${GBARECOMP_ROOT}/src/runtime" "${GBARECOMP_ROOT}/src/gba" src)
     target_compile_definitions(game_launcher_ui PRIVATE GBARECOMP_ENABLE_MODS=1)
@@ -186,7 +260,8 @@ if(GBAGAME_RECOMP_UI)
     endif()
     target_link_libraries(FourSwordsRecomp PRIVATE game_launcher_ui)
     # Local split-screen multiplayer (section 10): SDL controllers + HostWindow.
-    target_sources(FourSwordsRecomp PRIVATE src/fs_local.cpp src/fs_pads.cpp src/fs_prefs.cpp)
+    target_sources(FourSwordsRecomp PRIVATE src/fs_local.cpp src/fs_pads.cpp src/fs_prefs.cpp
+        src/fs_pause.cpp)
     set_property(SOURCE src/main.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS GBAGAME_RECOMP_UI)
 endif()
@@ -205,12 +280,32 @@ if(BUILD_TESTING)
     add_executable(fs_prefs_test tests/fs_prefs_test.cpp src/fs_prefs.cpp)
     target_include_directories(fs_prefs_test PRIVATE src)
     add_test(NAME fs_prefs COMMAND fs_prefs_test)
+    # Launcher theme and language file: ctest --test-dir build -R fs_ui_prefs
+    add_executable(fs_ui_prefs_test tests/fs_ui_prefs_test.cpp src/fs_ui_prefs.cpp)
+    target_include_directories(fs_ui_prefs_test PRIVATE src)
+    add_test(NAME fs_ui_prefs COMMAND fs_ui_prefs_test)
+    # Timing of the launcher's transitions: ctest --test-dir build -R fs_tween
+    add_executable(fs_tween_test tests/fs_tween_test.cpp)
+    target_include_directories(fs_tween_test PRIVATE src)
+    add_test(NAME fs_tween COMMAND fs_tween_test)
+    # The Local page's pictures, read from an invented cartridge image:
+    # ctest --test-dir build -R fs_link_portraits
+    add_executable(fs_link_portraits_test tests/fs_link_portraits_test.cpp
+        src/fs_link_portraits.cpp)
+    target_include_directories(fs_link_portraits_test PRIVATE src)
+    add_test(NAME fs_link_portraits COMMAND fs_link_portraits_test)
     # Controller assignment, with SDL virtual controllers: ctest --test-dir build -R fs_pads
     if(GBAGAME_RECOMP_UI)
         add_executable(fs_pads_test tests/fs_pads_test.cpp src/fs_pads.cpp src/fs_prefs.cpp)
         target_include_directories(fs_pads_test PRIVATE src)
         target_link_libraries(fs_pads_test PRIVATE SDL2::SDL2)
         add_test(NAME fs_pads COMMAND fs_pads_test)
+        # The Local page's device indicators: ctest --test-dir build -R fs_activity
+        add_executable(fs_activity_test tests/fs_activity_test.cpp src/fs_activity.cpp
+            src/fs_pads.cpp src/fs_prefs.cpp)
+        target_include_directories(fs_activity_test PRIVATE src)
+        target_link_libraries(fs_activity_test PRIVATE SDL2::SDL2)
+        add_test(NAME fs_activity COMMAND fs_activity_test)
     endif()
 endif()
 

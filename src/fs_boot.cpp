@@ -146,6 +146,10 @@ bool quit_to_menu() {
     return g_quit_to_menu.load();
 }
 
+void request_quit_to_menu() {
+    g_quit_to_menu.store(true);
+}
+
 void setup_netplay_instance(gbarecomp::GbaInstance& /*instance*/) {
     // Every virtual GBA shares the generated code and therefore the hook
     // above; nothing per-instance is needed for direct boot.

@@ -10,6 +10,11 @@ roms/
 bios.cfg
 rom.cfg
 
+# The one BIOS image in the repository: the MIT replacement, not Nintendo's
+# (third_party/cultofgba_bios/PROVENANCE.md). Its recompiled code is local.
+!third_party/cultofgba_bios/bios.bin
+generated_bios_open/
+
 # ── Saves ─────────────────────────────────────────────────────────────
 saves/
 *.sav
