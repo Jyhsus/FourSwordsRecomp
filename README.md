@@ -32,7 +32,7 @@ FourSwordsRecomp aims to make the original GBA game playable natively on PC:
 | **Single player, Anniversary style** | Two virtual GBAs run locally; you control one Link, the other follows; swap with L/R | 📋 planned |
 | **Online multiplayer, 2–4 players** | Every PC runs all virtual GBAs; only controller inputs travel over the network (delay or rollback netcode) | 🔧 framework ready, game untested |
 | **Anniversary Edition content** | Research only: the DSi version is different code; possibly convert stage *data* from the player's own dump | 🔬 may be impossible |
-| **Launcher** | GBARecomp's launcher: asks for the USA ROM + BIOS, verifies them, netplay lobby; then a file screen to create, rename, erase and play the 3 save files; quitting Four Swords returns to it | ✅ single player (Windows); netplay untested |
+| **Launcher** | GBARecomp's launcher: asks for the USA ROM + BIOS, verifies them (since 30 Nov 2026 the default build asks for the ROM only), netplay lobby; one window with Home (single player, local multiplayer, netplay), settings in dark or light and English or Spanish, and 4 save files to create, rename and erase (the cartridge's 3, which one player can also play, and a 4th kept in `<save>.file4.sav` for local play); quitting Four Swords returns to it. The current version is a local multiplayer alpha: single player and netplay show "Coming Soon", Mods answers with a notice and the launcher is not skipped | ✅ single player (Windows); netplay untested; both closed in the alpha's launcher |
 
 The detailed reasoning for each goal is in **[docs/DESIGN.md](docs/DESIGN.md)**.
 
@@ -49,9 +49,14 @@ game's own functions to add a single-player mode.
 
 * Your **own dump** of *The Legend of Zelda: A Link to the Past & Four Swords*
   (**USA**, `AZLE`). SHA-1 and details in [baserom.md](baserom.md).
-* Your **own GBA BIOS** dump (SHA-1 `300c20df6731a33952ded8c436f7f186d25d3492`).
 
-**No ROM, BIOS, generated code or game assets are included or will ever be
+No GBA BIOS is needed: a freely licensed replacement,
+[Cult-of-GBA/BIOS](https://github.com/Cult-of-GBA/BIOS) (MIT, DenSinH and
+fleroviux; [third_party/cultofgba_bios](third_party/cultofgba_bios/PROVENANCE.md)),
+is built into the program. It is not Nintendo's, and its accuracy limits are
+recorded in [docs/DESIGN.md](docs/DESIGN.md) section 8.2.
+
+**No ROM, Nintendo BIOS, generated code or game assets are included or will ever be
 distributed.** The generated C++ is derived from the ROM, so it is produced on
 your machine and is git-ignored.
 
@@ -79,6 +84,10 @@ git -C gbarecomp apply ../patches/gbarecomp/0002-link-hub-transfer-time-override
 git -C gbarecomp apply ../patches/gbarecomp/0003-host-window-gamepad-switch.patch
 git -C gbarecomp apply ../patches/gbarecomp/0005-ppu-wide-candidate-init.patch
 git -C gbarecomp apply ../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch
+git -C gbarecomp apply ../patches/gbarecomp/0007-host-window-host-ui.patch
+git -C gbarecomp apply ../patches/gbarecomp/0008-runtime-builtin-bios.patch
+# Local launcher patch
+git -C recomp-ui apply ../patches/recomp-ui/0001-launcher-host-ui.patch
 
 # 1. Build the recompiler (MSVC; use "Visual Studio 17 2022" for VS 2022)
 cmake -S gbarecomp -B gbarecomp\build -G "Visual Studio 18 2026" -A x64
@@ -87,10 +96,9 @@ cmake --build gbarecomp\build --config Release --target gba_recompile
 # 2. Put your files in place (never committed)
 mkdir roms
 copy "D:\path\to\your\AZLE.gba" roms\zelda_lttp_four_swords_usa.gba
-copy "D:\path\to\your\gba_bios.bin" gbarecomp\bios\gba_bios.bin
 
-# 3. Recompile your BIOS once, then generate C++ from your ROM (~2 min)
-cd gbarecomp; .\build\Release\gba_recompile.exe --bios bios\gba_bios.bin --config bios\gba_bios.toml; cd ..
+# 3. Recompile the replacement BIOS once, then generate C++ from your ROM (~2 min)
+powershell -ExecutionPolicy Bypass -File tools\regen_bios.ps1
 powershell -ExecutionPolicy Bypass -File tools\regen.ps1
 
 # 4. Build the game (MinGW64 + SDL2, windowed with the launcher)
@@ -102,12 +110,16 @@ cmake --build build --target FourSwordsRecomp
 .\build\FourSwordsRecomp.exe
 ```
 
-Step 3 modifies a tracked placeholder inside the `gbarecomp` submodule
-(`src/runtime/generated_bios/`). That file is derived from your BIOS: never
-commit it.
+For comparisons only, `-DFSR_FREE_BIOS=OFF` builds with your own retail BIOS
+(`gbarecomp\bios\gba_bios.bin`, SHA-1
+`300c20df6731a33952ded8c436f7f186d25d3492`), recompiled with
+`cd gbarecomp; .\build\Release\gba_recompile.exe --bios bios\gba_bios.bin --config bios\gba_bios.toml`.
+That step modifies a tracked placeholder inside the `gbarecomp` submodule
+(`src/runtime/generated_bios/`). The file is derived from your BIOS: never
+commit it, and never distribute that executable.
 
-On Linux/macOS apply the same patches, then use `tools/regen.sh` and a normal
-CMake build. The GBARecomp
+On Linux/macOS apply the same patches, then use `tools/regen_bios.sh`,
+`tools/regen.sh` and a normal CMake build. The GBARecomp
 [getting-started guide](https://github.com/mstan/gbarecomp/blob/main/docs/GETTING_STARTED.md)
 covers toolchain problems.
 

@@ -32,7 +32,7 @@ FourSwordsRecomp busca que el juego original de GBA se pueda jugar de forma nati
 | **Un jugador, estilo Anniversary** | Dos GBAs virtuales en local; controlas un Link y el otro te sigue; cambias con L/R | 📋 planeado |
 | **Multijugador en línea, 2–4 jugadores** | Cada PC ejecuta todas las GBAs virtuales; por la red solo viajan las entradas (netcode con retardo o rollback) | 🔧 framework listo, juego sin probar |
 | **Contenido de la Anniversary Edition** | Solo investigación: la versión de DSi es otro código; quizá convertir *datos* de fases desde el dump del propio jugador | 🔬 puede ser imposible |
-| **Launcher** | El launcher de GBARecomp: pide la ROM USA y la BIOS, las verifica, lobby de netplay; después, una pantalla para crear, renombrar, borrar y jugar las 3 partidas; al salir de Four Swords se vuelve a él | ✅ un jugador (Windows); netplay sin probar |
+| **Launcher** | El launcher de GBARecomp: pide la ROM USA y la BIOS, las verifica (desde el 30 nov 2026 la compilación por defecto solo pide la ROM), lobby de netplay; una sola ventana con Inicio (un jugador, multijugador local, netplay), ajustes en oscuro o claro y en inglés o español, y 4 partidas para crear, renombrar y borrar (las 3 del cartucho, que un jugador también puede jugar, y una 4.ª guardada en `<guardado>.file4.sav` para el multijugador local); al salir de Four Swords se vuelve a él. La versión actual es una alfa de multijugador local: un jugador y netplay muestran «Muy pronto», Mods responde con un aviso y el launcher no se salta | ✅ un jugador (Windows); netplay sin probar; ambos cerrados en el launcher de la alfa |
 
 El razonamiento detallado de cada objetivo está en **[docs/DESIGN.es.md](docs/DESIGN.es.md)**.
 
@@ -49,9 +49,15 @@ funciones del propio juego para añadir un modo de un jugador.
 
 * Tu **propio dump** de *The Legend of Zelda: A Link to the Past & Four Swords*
   (**USA**, `AZLE`). SHA-1 y detalles en [baserom.md](baserom.md).
-* Tu **propio dump de la BIOS** de GBA (SHA-1 `300c20df6731a33952ded8c436f7f186d25d3492`).
 
-**No se incluye ni se distribuirá nunca ROM, BIOS, código generado ni recursos del
+No hace falta ninguna BIOS de GBA: el programa lleva incorporada una de
+sustitución con licencia libre,
+[Cult-of-GBA/BIOS](https://github.com/Cult-of-GBA/BIOS) (MIT, DenSinH y
+fleroviux; [third_party/cultofgba_bios](third_party/cultofgba_bios/PROVENANCE.md)).
+No es la de Nintendo, y sus límites de precisión constan en
+[docs/DESIGN.es.md](docs/DESIGN.es.md), sección 8.2.
+
+**No se incluye ni se distribuirá nunca ROM, BIOS de Nintendo, código generado ni recursos del
 juego.** El C++ generado deriva de la ROM, así que se produce en tu equipo y está
 en `.gitignore`.
 
@@ -79,6 +85,10 @@ git -C gbarecomp apply ../patches/gbarecomp/0002-link-hub-transfer-time-override
 git -C gbarecomp apply ../patches/gbarecomp/0003-host-window-gamepad-switch.patch
 git -C gbarecomp apply ../patches/gbarecomp/0005-ppu-wide-candidate-init.patch
 git -C gbarecomp apply ../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch
+git -C gbarecomp apply ../patches/gbarecomp/0007-host-window-host-ui.patch
+git -C gbarecomp apply ../patches/gbarecomp/0008-runtime-builtin-bios.patch
+# Parche local del launcher
+git -C recomp-ui apply ../patches/recomp-ui/0001-launcher-host-ui.patch
 
 # 1. Compilar el recompilador (MSVC; usa "Visual Studio 17 2022" con VS 2022)
 cmake -S gbarecomp -B gbarecomp\build -G "Visual Studio 18 2026" -A x64
@@ -87,10 +97,9 @@ cmake --build gbarecomp\build --config Release --target gba_recompile
 # 2. Colocar tus archivos (nunca se suben)
 mkdir roms
 copy "D:\ruta\a\tu\AZLE.gba" roms\zelda_lttp_four_swords_usa.gba
-copy "D:\ruta\a\tu\gba_bios.bin" gbarecomp\bios\gba_bios.bin
 
-# 3. Recompilar tu BIOS una vez y generar C++ desde tu ROM (~2 min)
-cd gbarecomp; .\build\Release\gba_recompile.exe --bios bios\gba_bios.bin --config bios\gba_bios.toml; cd ..
+# 3. Recompilar una vez la BIOS de sustitución y generar C++ desde tu ROM (~2 min)
+powershell -ExecutionPolicy Bypass -File tools\regen_bios.ps1
 powershell -ExecutionPolicy Bypass -File tools\regen.ps1
 
 # 4. Compilar el juego (MinGW64 + SDL2, con ventana y launcher)
@@ -102,12 +111,16 @@ cmake --build build --target FourSwordsRecomp
 .\build\FourSwordsRecomp.exe
 ```
 
-El paso 3 modifica un archivo de relleno versionado dentro del submódulo
-`gbarecomp` (`src/runtime/generated_bios/`). Ese archivo deriva de tu BIOS:
-nunca lo subas.
+Solo para comparaciones, `-DFSR_FREE_BIOS=OFF` compila con tu propia BIOS
+original (`gbarecomp\bios\gba_bios.bin`, SHA-1
+`300c20df6731a33952ded8c436f7f186d25d3492`), recompilada con
+`cd gbarecomp; .\build\Release\gba_recompile.exe --bios bios\gba_bios.bin --config bios\gba_bios.toml`.
+Ese paso modifica un archivo de relleno versionado dentro del submódulo
+`gbarecomp` (`src/runtime/generated_bios/`). El archivo deriva de tu BIOS: nunca
+lo subas ni distribuyas ese ejecutable.
 
-En Linux/macOS aplica los mismos parches y usa `tools/regen.sh` y una
-compilación normal de CMake. La
+En Linux/macOS aplica los mismos parches y usa `tools/regen_bios.sh`,
+`tools/regen.sh` y una compilación normal de CMake. La
 [guía de inicio de GBARecomp](https://github.com/mstan/gbarecomp/blob/main/docs/GETTING_STARTED.md)
 cubre los problemas de herramientas.
 

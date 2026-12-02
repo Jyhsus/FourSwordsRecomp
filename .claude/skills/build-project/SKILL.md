@@ -12,7 +12,7 @@ Moved from CLAUDE.md (25 Nov 2026), text kept as it was. Windows step-by-step fo
 ```sh
 cmake -S gbarecomp -B gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 ninja -C gbarecomp/build gba_recompile
-gbarecomp/build/gba_recompile --bios gbarecomp/bios/gba_bios.bin --config gbarecomp/bios/gba_bios.toml   # once, needs the user's BIOS
+tools/regen_bios.sh                 # once: replacement BIOS -> generated_bios_open/ (added 30 Nov 2026; the .sh was not run)
 tools/regen.sh                      # ~1 min, 1,537 functions, 32 shards
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGBAGAME_RECOMP_UI=OFF   # OFF = no SDL/launcher
 ninja -C build FourSwordsRecomp
@@ -22,7 +22,9 @@ Windows (verified 22 Oct 2026, windowed): `gba_recompile` with MSVC (VS 2026 Bui
 
 Figures here are as verified on the date given; other documents give other figures (see "Open discrepancies").
 
-- The BIOS step rewrites a tracked file in the `gbarecomp` submodule (`src/runtime/generated_bios/`); `git status` shows `m gbarecomp`. Never commit it.
+- Default build (`FSR_FREE_BIOS=ON`, DESIGN §8.2): the replacement BIOS in `third_party/cultofgba_bios/` is recompiled into `generated_bios_open/` (never commit it) and built into the executable; no BIOS file is used. `-DFSR_FREE_BIOS=OFF` is the reference build with the user's retail BIOS, never distributed: `gbarecomp/build/gba_recompile --bios gbarecomp/bios/gba_bios.bin --config gbarecomp/bios/gba_bios.toml`.
+- That retail BIOS step rewrites a tracked file in the `gbarecomp` submodule (`src/runtime/generated_bios/`); `git status` shows `m gbarecomp`. Never commit it.
+- `FourSwordsLinkProbe` takes `--bios` only in the reference build.
 - `gbarecomp` carries local patches from `patches/gbarecomp/` (apply with `git -C gbarecomp apply`, never commit inside the submodule; CMake checks). Each is written as the upstream PR. List: patches/README.md.
 - Start the game with `tools\play.cmd` (puts `C:\msys64\mingw64\bin` first on PATH; MinGW64 is not on the Windows PATH, and Git's ucrt64 DLLs are incompatible). Playtest guide: docs/PLAYTEST.md (+ .es.md).
 - Python on this machine: `C:\msys64\mingw64\bin\python.exe`.

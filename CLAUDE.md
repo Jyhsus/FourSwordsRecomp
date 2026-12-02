@@ -13,7 +13,8 @@ Goals and design: `docs/DESIGN.md`. Milestones, pending and unverified items: `P
 - Keep this file short. Put new findings in their home (table below), dated, saying what was verified and what was not. Never drop warnings, unverified results, pending issues or check dates when moving or editing docs. If documents disagree, keep both figures and flag it; do not assume one wins.
 
 ## Hard rules
-- Never commit or distribute the ROM, the BIOS, `generated/` output, DSi dumps, extracted assets, box art or `.sav` saves. `.gitignore` enforces most of this; check `git status` before committing.
+- The only BIOS in the repository is the MIT replacement in `third_party/cultofgba_bios/` (DESIGN §8.2); an `FSR_FREE_BIOS=OFF` executable is never distributed.
+- Never commit or distribute the ROM, the BIOS, `generated/` or `generated_bios_open/` output, DSi dumps, extracted assets, box art or `.sav` saves. `.gitignore` enforces most of this; check `git status` before committing.
 - Never hand-edit `generated/`. Fix `game.toml`, symbols or `src/` hooks, then regenerate (`tools/regen.ps1` / `tools/regen.sh`).
 - Engine (gbarecomp) bugs belong upstream; keep game-specific code in this repo. Local engine changes are patches in `patches/gbarecomp/` (`git -C gbarecomp apply`; CMake checks). Never commit inside `gbarecomp/`.
 - `git status` showing `m gbarecomp` is expected (patches; the BIOS step rewrites `src/runtime/generated_bios/`). Never commit it.

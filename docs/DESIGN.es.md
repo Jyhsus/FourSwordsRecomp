@@ -236,11 +236,13 @@ se descarta y se documenta así.
 El launcher es el **recomp-ui** compartido de GBARecomp (Dear ImGui), ya
 enlazado en `CMakeLists.txt`:
 
-* pide la **ROM USA** y la **BIOS de GBA**, comprueba el SHA-1 y las recuerda;
+* pide la **ROM USA** y la **BIOS de GBA**, comprueba el SHA-1 y las recuerda
+  (desde el 30 nov 2026 la compilación por defecto solo pide la ROM, sección 8.2);
 * ajustes (vídeo, audio, controles) y pestaña **Netplay** (crear/unirse, 2–4 jugadores);
-* el botón **Multiplayer** de la pantalla de partidas: Local (pantalla
-  dividida, sección 10) u Online (la pestaña Netplay) ✅; 📋 "Un jugador
-  (estilo Anniversary)";
+* **Multijugador local** (pantalla dividida, sección 10) y **Netplay** ✅,
+  desde la página Inicio de Sala a partir del 28 nov 2026 (sección 12; en la
+  beta de multijugador local, Netplay y Un jugador muestran «Muy pronto»); 📋 "Un
+  jugador (estilo Anniversary)";
 * 🔬 un campo opcional para la **Anniversary Edition de DSi**, solo si la sección 5 resulta viable.
 
 ## 7. Hitos
@@ -265,7 +267,7 @@ Estos tres puntos van antes del M3, en este orden.
 GAME"), y el hook de arranque directo (sección 2, ahora en el manejador del
 modo 6, `0x0803074C`) lo devuelve a Four Swords. No hay forma de salir.
 
-**Modelo decidido:** un solo `.sav`. Las 3 ranuras originales del cartucho son
+**Modelo decidido** (*ampliado el 1 dic 2026 con una cuarta partida, más abajo*)**:** un solo `.sav`. Las 3 ranuras originales del cartucho son
 las 3 partidas del launcher. No hay formato de guardado propio, y el `.sav`
 sigue sirviendo en cualquier emulador.
 
@@ -308,7 +310,8 @@ usa si falla la escritura de la A.
 Una cabecera de estado es `u16 suma, u16 -suma, u32 firma`: `S4FT` = válida,
 `INIT` = vacía, `DelF` = borrada (estas dos con `0xFFFF 0xFFFF`). El checksum
 (`0x080679B0`) suma cada `u16` XOR el número de bytes que quedan, primero
-sobre la firma y luego sobre los datos. Cabecera de partida: `+0x04` = `0x11`,
+sobre la firma y luego sobre los datos; para el juego no existe una cabecera
+válida con suma 0 (*suma de comprobación cero*, más abajo). Cabecera de partida: `+0x04` = `0x11`,
 `+0x08` nombre (6 bytes, rellenos con ceros), `+0x24`/`+0x25` = 1 en una
 partida nueva, `+0x3F` = 3. Una ranura está en uso si carga y su nombre no
 está vacío (`0x080111F8`). Crear una partida deja la parte de A Link to the
@@ -403,16 +406,276 @@ ventana, `--slot` con la salida sigue terminando con código 0.
 **Falta:** enviar el parche de `request_quit()` a upstream; comprobar la
 salida real con dos GBAs (M3).
 
-### 8.2 Sin BIOS para el usuario 📋
+**Una cuarta partida (1 dic 2026).** El responsable pidió cuatro guardados.
 
-Ahora el jugador tiene que aportar la BIOS de GBA. GBARecomp ya tiene HLE
-opcional de las SWI de cálculo, copia y descompresión
-(`src/runtime/bios_hle.cpp`) y un salto del arranque (`bios_hle_boot_skip`),
-pero `IntrWait` (`0x04`), `VBlankIntrWait` (`0x05`) y el vector de
-interrupciones (`0x18`) siguen ejecutándose en la BIOS recompilada, así que
-todavía hay que enlazarla.
+*Dónde está el límite de tres.* En el formato y en el juego, no solo en el
+launcher: la tabla de descriptores de arriba tiene exactamente tres entradas de
+archivo de cada tipo y el bloque de sistema; con las cabeceras de estado llenan los
+primeros `0x1000` bytes de la EEPROM de 8 KiB (libre: `0x0D0`-`0x0DF`) y la segunda
+mitad es su espejo, así que no cabe otro archivo de `0x480` + `0x40`. El archivo
+actual del bloque de sistema selecciona los descriptores *i* y 4+*i*: un cuarto
+índice caería en el descriptor del propio bloque de sistema. El juego no se cambió.
 
-Plan:
+*Modelo.* Las partidas 1-3 siguen en el `.sav` del cartucho, en su formato. La 4 es
+un segundo `.sav` del mismo formato a su lado, `<nombre>.file4.sav`, del que solo se
+usa la primera ranura (`fsr::save::place()` en `src/fs_save.cpp`). El `.sav`
+principal nunca se escribe por la partida 4; otro emulador ve las partidas 1-3, y
+puede abrir el segundo archivo como un guardado de cartucho con una partida. Copiar
+o respaldar los guardados debe llevar los dos. Crear, renombrar y borrar son las
+mismas escrituras que en las demás (borrar marca `DelF`; el segundo archivo no se
+elimina). Si el segundo archivo no se puede leer, su fila queda desactivada y nunca
+se sustituye. En local, la GBA que juega la partida 4 arranca desde ese `.sav` y
+solo se fusiona su primera ranura; las sesiones lo conservan como `start.file4.sav`
+y `fsr_local_last.file4.sav`, los nombres que busca una repetición. Las tarjetas, la
+lista de `--local` (1-4) y la asignación por defecto ofrecen las cuatro. **Un
+jugador (`--slot` y Jugar en la pantalla de partidas) sigue con las partidas 1-3**;
+un jugador está cerrado en la alfa. El panel original del launcher (importar o borrar
+el guardado) actúa solo sobre el `.sav` principal. A 800×600 las filas de la pantalla
+de partidas ceden altura para que quepan cuatro.
+
+**Comprobado (1 dic 2026, Windows).** Compilación; nueve pruebas `fs_`, con
+`fs_save` cubriendo ahora el segundo archivo y que el `.sav` principal queda igual
+byte a byte. Sobre una copia del guardado del responsable, launcher oculto, con
+clics: añadidas las partidas 2 y 3 (tres en uso), creada la 4, renombrada, elegida
+en cada una de las cuatro tarjetas, con el `.sav` principal idéntico en todo momento.
+Cuatro sesiones enlazadas de 1200 fotogramas (driver de vídeo `dummy`, sin audio):
+partidas 4,1,2,3 con un **gancho de prueba temporal en lugar de un guardado del
+juego** (renombra una partida en la EEPROM de esa GBA; la fusión normal sigue desde
+ahí), una vez en la partida 4 y otra en la 1; un proceso nuevo con las partidas
+1,2,3,4 leyó los nombres nuevos en la memoria de los propios juegos (bloque de
+sistema), así que la partida 4 volvió; tras borrar la 4 en la pantalla de partidas,
+las partidas 1-3 quedaron idénticas byte a byte, se reabrieron y se jugaron, y
+`--local` rechazó la partida 4; una sesión con la compilación limpia dejó los dos
+archivos sin cambios. Gancho retirado. Evidencia: `local/prueba-cuarta/` (fuera del
+repositorio).
+
+**Sin comprobar:** el juego escribiendo su propio progreso en la partida 4 (no se
+jugó ninguna fase); Empezar desde el launcher hasta una sesión con la partida 4 (las
+sesiones se lanzaron con `--local`); una persona; un mando físico; la pantalla de
+partidas independiente; un jugador; un segundo archivo dañado dentro del programa;
+Linux. Sin revisión independiente.
+
+**Suma de comprobación cero: el juego descarta la partida (hallado y corregido el
+1 dic 2026).** Una partida cuya suma de cabecera salía exactamente `0x0000` cargaba
+en el launcher, pero el juego la rechazaba al arrancar desde ese guardado, y el
+multijugador local fusionaba eso, así que la partida desaparecía. Visto con una
+partida llamada `Dos` creada en el launcher: parte de la firma `0x889B` + datos
+`0x7765` = `0x10000`. Mismo resultado en la ranura 2 y en la 3, también con la
+compilación anterior a la partida 4; la misma partida renombrada `Duo` (`0x0614`)
+sobrevivía.
+
+*Causa* (leída el 1 dic 2026 en las rutinas de guardado recompiladas, con permiso
+del responsable solo para esas). La rutina de estado de cabecera `0x08067F28` solo
+acepta una cabecera `S4FT` si `suma + -suma`, sumadas en 32 bits, es `0x10000`;
+con suma 0 los dos campos son 0, así que la cabecera no es válida ni `INIT`/`DelF`
+(que exigen `0xFFFF` en ambos). La comprobación contra los datos (`0x08067E18`) sí
+la aceptaría. La rutina de escritura (`0x08067BBC`) guarda cualquier suma, también
+0, así que según ese código el propio juego puede escribir una partida que luego
+rechaza; sin probar en hardware ni en la pantalla de nombre del juego. Al rechazar
+una partida al arrancar, el juego marca `INIT` en **las dos** partes de esa
+partida, Four Swords y A Link to the Past, y deja los dos bloques de datos
+(observado con una parte de A Link to the Past inventada).
+
+*Corrección* (`src/fs_save.cpp`):
+
+* Ninguna cabecera escrita por el producto queda con suma 0: antes se cambia el
+  byte `+0x0F` de los datos, lo que siempre da otra suma (`Dos`: `0x0100`). En una
+  cabecera de partida es el segundo cero que sigue a un nombre de 6 caracteres, así
+  que el nombre elegido se conserva y sigue terminado; renombrar vuelve a escribir
+  el campo entero. En el bloque de sistema es el último byte del nombre, que el
+  juego copia de nuevo desde la partida al arrancar (sin ejercitar: no se ha dado
+  ningún bloque de sistema con suma 0). El formato no cambia, pero la pantalla de
+  nombre del juego nunca pone ese byte. No ha hecho falta rechazar nada.
+* Al cargar se recupera, en memoria, una partida (o bloque de sistema) que el juego
+  perdería: una cabecera todavía `S4FT` con 0/0, o una cabecera de partida ya
+  `INIT` sobre datos con nombre cuya suma es 0. Las borradas (`DelF`) no se tocan.
+* El disco solo cambia con la siguiente escritura, y antes se copia el `.sav` tal
+  como estaba a `<nombre>.before-repair.sav` (`-2`, `-3`… si ya existe); si la copia
+  falla no se escribe nada. Los bytes nuevos van a `<nombre>.sav.tmp`, que se vacía y se
+  cierra; el `.sav` solo se reemplaza si eso salió bien (2 dic 2026: antes no se comprobaba el
+  cierre, lo halló la revisión; ahora se borra el temporal si falla). En una sesión local, una
+  escritura fallida conserva el progreso, vuelve a intentarlo tras el siguiente momento de calma y
+  muestra un solo aviso (título de la ventana y cabecera del menú de pausa) hasta guardarlo;
+  probado por unidad en `store()` (fallos forzados de copia y cierre, un temporal inutilizable).
+  Una GBA cuya EEPROM no se puede leer conserva también su marca pendiente. Salir (menú de
+  pausa o cerrar la ventana) mientras sigue fallando abre un diálogo con Reintentar (en foco) y
+  Salir sin guardar; Escape no lo cierra. Un `store()` fallido borra solo la copia que hizo.
+  Ayuda de pruebas `FSR_LOCAL_SAVE_TEST` (`change=J:FOTOGRAMA:NOMBRE;read=A-B;write=A-B`, ver
+  `src/fs_local.cpp`); el 2 dic 2026 se comprobó una sesión real con ella y con una causa real
+  (una carpeta no vacía llamada `<save>.tmp`): reintento al desaparecer la causa, diálogo,
+  Reintentar, Salir sin guardar. No comprobado con una persona, un mando físico, cuatro
+  jugadores ni 16:9. `--slot` y Jugar escriben la recuperación antes de
+  arrancar, porque el juego lee el archivo del disco. La pantalla de partidas
+  muestra un aviso en inglés o español; el registro de la sesión local lo anota.
+* Una GBA que devuelve en una fusión una partida con suma 0 (escritura del propio
+  juego) se recupera igual (solo con prueba unitaria).
+
+*Límite:* la cabecera de A Link to the Past de una partida ya descartada **no** se
+restaura. Una partida nueva creada sobre una borrada también deja datos antiguos
+bajo `INIT`, así que no se puede saber si esa parte estaba en uso. Sus datos quedan
+byte por byte. Una partida recuperada antes de que el juego la arranque conserva
+esa parte intacta.
+
+**Comprobado (1 dic 2026, Windows).** Compilación; nueve pruebas `fs_`, con
+`fs_save` cubriendo `Dos` creado y renombrado en cada ranura y en la partida 4, los
+dos estados afectados, la copia conservada, la fusión, una partida borrada y todos
+los nombres de dos caracteres de la cuadrícula. Sobre copias, launcher oculto, con
+clics: `Dos` creada en las cuatro partidas; las cuatro renombradas a `D` y de nuevo
+a `Dos`; el aviso de recuperación a 800×600 en los dos idiomas sin ninguna
+escritura; un renombrado en un guardado afectado escribió la recuperación y
+conservó el guardado anterior. El juego: una sesión de cuatro jugadores con las
+cuatro partidas `Dos` dejó idénticos los dos `.sav`; con `--slot --bios-skip-intro`
+por TCP, el bloque de sistema y la cabecera cargada contenían `Dos` en las partidas
+1–3 y en la 4. Control: la compilación anterior sobre un guardado afectado cargó un
+nombre vacío y marcó la partida `INIT`; la nueva cargó `Dos` desde ese guardado
+descartado. Las sesiones locales sobre los dos estados afectados arrancaron y no
+escribieron nada. Desde el launcher, Multijugador local → partida 4 e invitado →
+Empezar, hasta el lobby y B dos veces para volver: los dos `.sav` sin cambiar ni un
+byte. Evidencia: `local/prueba-dos/` (no está en el repositorio).
+
+**Sin comprobar:** el juego escribiendo progreso en una partida **recuperada** (la
+prueba del responsable, abajo, lo escribió en una **ajustada**); un mando físico en
+una sesión así, aparte de la del responsable; otro emulador o el hardware leyendo
+una partida así; Linux. Sin revisión independiente.
+
+**Prueba del responsable con la partida 4 (1 dic 2026).** El responsable comunicó
+que **el progreso de P1 se conservó al cerrar y reabrir, y que el invitado no
+guardó**, como esperaba. Copia `local/prueba-dos/jugar/` (fuera del repositorio):
+compilación `385e6533…`, los ajustes del responsable, las partidas 1 `A`, 2 y 3
+`Dos` en el `.sav` y la 4 `Dos` en `.file4.sav`, todo iniciado desde el launcher
+(Multijugador local). Leído de sus ocho sesiones y de los archivos, 1 dic 2026:
+
+* **La primera escritura real de progreso vista en este proyecto.** Sesión
+  `22-47-44` (partida 4 e invitado, dos mandos Xbox 360, teclado a nadie, 55.525
+  fotogramas, unos 15 minutos): fase 3, plantas 0 a 3 (modo 2, luego modo 7 y luego
+  modo 5), `player 1 saved file 4` entre los fotogramas 53.400 y 54.000, y ambos
+  jugadores en el modo 2, fase 4 en el fotograma 54.600; salida por el menú de
+  pausa en el 55.525. El registro encaja con una fase terminada y la siguiente
+  empezada; el informe no dice qué fase.
+* Reabierta dos veces (`23-03-26`, 2.909 fotogramas; `23-07-19`, 1.713; partida 4 e
+  invitado): sala (modo 9) y, en la segunda, modo 5 en el fotograma 1.200; sin
+  escritura; salida por el menú de pausa cada vez. La copia inicial de esas
+  sesiones es el archivo guardado.
+* **Archivos.** El `.sav` principal (partidas 1–3) es byte por byte el inicial
+  (`efa17c68…`). La partida 4 cambió (`b95eac53…` a `83369e83…`): la suma de la
+  cabecera de `0x0100` a `0xC90C` y seis tramos de bytes de los datos de la partida
+  (`+0x05–06`, `+0x10–11`, `+0x14–15`, `+0x18`, `+0x1C–1D`, `+0x20–21` de su
+  cabecera de 0x40), iguales en los dos espejos; el nombre, la parte de A Link to
+  the Past y el bloque de sistema no cambiaron. **El juego conservó el byte
+  `+0x0F` = `0x01`** (el byte libre del arreglo) en su propia escritura, en esa
+  única escritura. No se creó ningún `.before-repair.sav` (no hizo falta recuperar
+  nada).
+* El invitado (P2) no guardó nada y las partidas 1–3 no se jugaron: la sesión
+  anterior `14-57-48`, iniciada con las partidas 1 y 2 por defecto (el jugador no
+  las había cambiado), jugó 8.095 fotogramas en la fase 4, planta 1 y salió por el
+  menú de pausa sin guardar y con el `.sav` sin cambios.
+* No comunicado: el **sonido** (el volumen de la copia termina en 20; no se dice
+  si se oyó), qué fase se terminó y qué mostraba la selección de fase al reabrir.
+  Los nombres del mando en Windows alternaron entre sesiones (P1 fue
+  `Controller (XBOX 360 For Windows)` o `Xbox 360 Controller`); funcionaron ambos.
+
+### 8.2 Sin BIOS para el usuario ✅ (BIOS de sustitución, 30 nov 2026)
+
+**Prioridad del responsable (30 nov 2026):** la alfa debe permitir el
+multijugador local solo con la ROM del jugador; lo demás queda en pausa hasta
+lograrlo.
+
+**Por qué la compilación pedía una BIOS.** El motor enlaza el código recompilado
+de la BIOS original del desarrollador y además carga la imagen de 16 KB al
+ejecutarse (lecturas de datos, comprobación SHA-1); el perfil GBA del launcher
+exige ese archivo, y el juego local usa la ruta de arranque de netplay, que solo
+aceptaba la imagen original. Así que ese ejecutable también contenía código
+recompilado de la BIOS de Nintendo. *Use OpenBIOS* en el diálogo del launcher no
+aporta nada para GBA (el diálogo está escrito para otra consola): borra la ruta
+elegida.
+
+**Qué ofrecía el motor y por qué no se usó.** En la revisión fijada, el HLE
+opcional cubre las llamadas de cálculo, copia y descompresión y un salto del
+arranque; `IntrWait` (`0x04`), `VBlankIntrWait` (`0x05`) y el vector de IRQ
+(`0x18`) siguen ejecutándose en la BIOS recompilada. Upstream añadió proveedores
+nativos para ellos (commits `0d03fb7`, `e131b61`, `d4ff64d`, 24 nov 2026, 264
+commits por delante de la revisión fijada), pero se desactivan durante las
+sesiones enlazadas (`native_service_window_allowed()` en el
+`runtime_bus_bridge.cpp` de upstream; leído en el código, no compilado), y el
+multijugador local es una sesión enlazada. Este cartucho llama a `0x00`, `0x01`,
+`0x03`, `0x04`, `0x05`, `0x06`, `0x08`, `0x0B`, `0x0C`, `0x0F`, `0x11`, `0x12` y
+`0x19` (los puntos de llamada de `generated/`; las llamadas desde código copiado a
+RAM no aparecerían).
+
+**Solución.** Una BIOS de sustitución con licencia libre,
+[Cult-of-GBA/BIOS](https://github.com/Cult-of-GBA/BIOS) (MIT, en
+`third_party/cultofgba_bios/` con su [procedencia](../third_party/cultofgba_bios/PROVENANCE.md)),
+recompilada igual que la original, de modo que CPU, interrupciones y sesiones
+enlazadas funcionan como antes.
+
+* `tools/regen_bios.ps1` / `.sh` escribe `generated_bios_open/` (no se sube).
+  `recompile.toml` nombra las entradas que el buscador no encuentra: el retorno del
+  manejador de interrupciones (`0x120`) y los cuatro bucles de `CpuSet`
+  (`0x268`–`0x2B0`).
+* `-DFSR_FREE_BIOS=ON` (por defecto) enlaza ese código, incorpora la imagen al
+  ejecutable (`src/fs_bios.*`) y copia la licencia en `licenses/` junto a él.
+  `OFF` es la compilación de referencia con la BIOS original del desarrollador.
+* Parche de motor `0008`: con una imagen incorporada no se pide, lee ni recuerda
+  ningún archivo de BIOS (`--bios`, `[bios].path`, `bios.cfg`), el launcher no
+  tiene fila de BIOS y la ruta de arranque acepta la imagen.
+* El registro de sesión nombra la BIOS y su SHA-1.
+* Al empezar se ve la pantalla de arranque de upstream (`CULT-GBA`, con los nombres
+  de sus autores).
+
+**Comprobado (30 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`).**
+
+* Compilación; las ocho pruebas `fs_`; los parches 0001–0008 sobre fuentes fijadas
+  limpias dan los archivos en uso. El ejecutable lleva el código y la imagen de la
+  sustituta, y no aparecen los nombres de función propios de la original que se
+  buscaron.
+* Sonda, invitados: las entradas grabadas esta mañana llegaron a una fase con dos
+  GBA; después P1 y P2 se movieron por turnos y las dos imágenes coincidieron.
+  Recorridos con guion de 2, 3 y 4 jugadores, 18.000 fotogramas cada uno,
+  terminaron en la fase sin ninguna entrada nativa ausente. A+B+Select+Start en P1
+  dentro de una fase volvió a las pantallas de la historia.
+* Una carpeta limpia fuera del proyecto (ejecutable, `assets/`, `licenses/`; sin
+  BIOS, `.cfg`, `.ini` ni `game.toml`), launcher oculto y con guion, el diálogo de
+  archivos respondido por gdb, mandos físicos ocultos, sin audio: juego local →
+  Game files (*Choose your game ROM first*, sin fila de BIOS) → ROM → juego local →
+  Start. Una ventana visible, alimentada por `FSR_LOCAL_INPUTS`, llegó a una fase
+  (modo 2, fase 4) en el fotograma 1800; entre los fotogramas 3000 y 3600 la cámara
+  de P1 pasó de 355,739 a 316,747 y la de P2 de 400,744 a 447,747; la imagen de la
+  ventana los muestra separados. Un registro de todos los archivos abiertos no
+  muestra ninguna imagen de BIOS: el único nombre con *bios* es `bios.cfg` en esa
+  carpeta, que no existe.
+* Al reabrirla se recuerda la ROM y el juego local abre. Una segunda carpeta con el
+  `game.toml` del repositorio y un `bios.cfg` que nombra un archivo basura también
+  abre el juego local, nunca abre ese archivo y no tiene fila de BIOS (no se pulsó
+  Start).
+
+**Sin comprobar:** una persona jugando con teclado o mandos reales; el **sonido**
+(todas las ejecuciones fueron mudas; en la sustituta están vacías `SoundBias`, la
+única llamada de sonido de la lista anterior, y también `SoundDriverMode`,
+`SoundDriverMain`, `SoundChannelClear` y otras, mientras que `SoundDriverInit`,
+las llamadas de VSync y `MidiKey2Freq` tienen código; corregido el 30 nov 2026,
+aquí decía que todas las del controlador de sonido estaban vacías); una
+comparación fotograma a fotograma con la BIOS original; jefes, una fase terminada,
+el juego escribiendo su guardado, 16:9 y el menú de pausa en esta compilación; que
+`bios.bin` corresponda a sus fuentes (no se recompiló); una compilación en Linux;
+la compilación `OFF`; un equipo sin MSYS2. Sin revisión independiente.
+
+**Aceptación del responsable (30 nov 2026).** El responsable da por cumplido el
+objetivo, jugar en local aportando solo la ROM, y hasta ahora no ha notado
+fallos; el aviso no dice qué se probó. **Comprobaciones pendientes de esta
+compilación:** el sonido, terminar una fase y que el juego guarde.
+
+**Distribución (responsable, 30 nov 2026).** Conservar `licenses/` junto al
+ejecutable. Excluir el ejecutable antiguo de referencia
+(`local/prueba-sinbios/referencia/`), que lleva código recompilado de la BIOS de
+Nintendo, y cualquier compilación con `FSR_FREE_BIOS=OFF`. No hay un script de
+empaquetado, así que nada lo impone.
+
+**Límites.** El ejecutor en línea sigue exigiendo la imagen original, así que el
+juego en línea (cerrado en la alfa) no funciona en la compilación por defecto, y
+la identidad de compilación de netplay no abarca la BIOS.
+
+El plan anterior, servicios nativos sin ningún código de BIOS, **no está hecho** y
+sigue como opción; upstream ha hecho parte. Texto del plan:
 
 1. HLE de `IntrWait` (`0x04`) y `VBlankIntrWait` (`0x05`): esperar hasta que
    aparezcan los bits pedidos en `0x03007FF8` y luego borrarlos, como hace la
@@ -656,6 +919,35 @@ pulsar Start no se escriben, y las partidas que juega cada uno no se guardan.
   módulo en `src/main.cpp` (archivo antes que argumentos, guardado con Start),
   ni que un archivo anterior sobreviva a una escritura fallida.
 
+**Controles de tamaño de imagen y proporción (27 nov 2026).** Las dos casillas
+de la página Local son ahora dos desplegables: **Image size** (*Fit to
+available space*, el de por defecto, o *Whole-number scale (advanced)*) y
+**Aspect ratio** (*3:2 (original)*, el de por defecto, o *16:9
+(experimental)*). La página indica además que el color y la pantalla completa
+se configuran en los Settings del launcher. Solo cambian los controles: los
+mismos dos campos del plan, las mismas claves y valores del archivo, así que
+las opciones guardadas no necesitan conversión, y el renderizado no cambia.
+
+* Comprobado (27 nov 2026; Windows, `FSR_LOCAL_IRIS=OFF`): la compilación y los
+  tests `fs_prefs`, `fs_layout` y `fs_pads`. Un arnés temporal (fuera del
+  repositorio) compiló `src/fs_slots_ui.cpp`, lo dibujó en una ventana oculta e
+  inyectó clics de ratón, sobre archivos de ajustes de prueba: sin archivo la
+  página mostró Fit y 3:2; las dos entradas de los dos desplegables cambiaron
+  el plan; Start las guardó y una ejecución nueva las cargó; un cambio seguido
+  de Back dejó el archivo como estaba; Start sobre una copia sin cambios de un
+  archivo existente lo reescribió byte a byte. Dos ejecuciones `--local` de 120
+  frames con una copia del ejecutable, cuatro invitados forzados a 1920×1080:
+  `fit` con `3:2` dibujó vistas de 809×539 e `integer` con `16:9`, de 852×480.
+* Distribución: la primera versión no cabía en la ventana por defecto de la
+  pantalla (880×640) con cuatro jugadores en 16:9 (Start y Back quedaban
+  cortados). Con menos separación, el aviso de 16:9 en una línea y la nota de
+  Settings junto a los botones cabe, también en el mínimo de 800×600. A 800
+  píxeles de ancho se corta el borde derecho de las etiquetas **Keyboard**;
+  este trabajo no cambió las filas de jugadores.
+* Sin comprobar: el recorrido con clics desde el launcher hasta la partida con
+  el ejecutable real (el arnés repite el guardado que `src/main.cpp` hace al
+  pulsar Start) y la página con mandos conectados.
+
 **Distribución de la ventana y escalado (16 nov 2026).** `src/fs_layout.h`,
 comprobado por `tests/fs_layout_test.cpp`. Todas las vistas tienen el mismo
 tamaño y la proporción del original (3:2), y van juntas en el centro de la
@@ -678,8 +970,8 @@ escalas:
   la fracción sobrante se mezcla en los bordes de los bloques; dentro de un
   bloque no se mezclan píxeles. Con una escala entera es repetición exacta de
   píxeles, y un ajuste a menos de dos píxeles de una escala entera la adopta.
-* **Entera** (`--local-scale integer`, o la casilla): todos los píxeles del
-  mismo tamaño, con bandas más grandes.
+* **Entera** (`--local-scale integer`, o **Image size** en la página Local):
+  todos los píxeles del mismo tamaño, con bandas más grandes.
 
 En una pantalla de 1920×1080: dos vistas miden 960×640 cada una, 4× exactos,
 en los dos modos (las bandas de arriba y abajo son inevitables con dos vistas
@@ -779,7 +1071,8 @@ el `.sav` borraría el progreso de las demás. En su lugar:
    byte 4 como está (`fsr::kBootSavedFile`), así que cada GBA arranca su
    propia partida.
 2. Una partida la juega como mucho una GBA; la pantalla y `--local` rechazan
-   repetirla. Hay 3 partidas y hasta 4 jugadores, así que el resto juega como
+   repetirla. Hay 4 partidas desde el 1 dic 2026 (antes 3; la 4 en su propio
+   `.sav`, sección 8.1); quien no tiene una juega como
    **Guest**: un guardado de primer arranque (`Image::blank()` con la ROM del
    jugador) con una sola partida llamada `Guest2`…`Guest4`, que nunca se
    escribe en disco.
@@ -1115,10 +1408,10 @@ GBA; es presentación, sin probar a otras frecuencias.
 
 Objetivo: una vista 16:9 que enseñe más mundo, conservando la imagen 3:2 como
 opción. No una imagen estirada, recortada o con bandas. **Experimental**: el
-multijugador local la ofrece como opción (`--local-view 16:9`, o la casilla de
-la página Local), comprobada en el tutorial y en los tres pisos de las otras
-cuatro fases, salas de jefe incluidas; 3:2 sigue siendo el
-valor por defecto.
+multijugador local la ofrece como opción (`--local-view 16:9`, o **Aspect
+ratio** en la página Local), comprobada en el tutorial y en los tres pisos de
+las otras cuatro fases, salas de jefe incluidas; 3:2 sigue siendo el valor por
+defecto.
 
 **Lo que da el motor.** La PPU puede dibujar columnas extra
 (`set_view_margins`), los juegos aportan lo que va en ellas mediante
@@ -1413,3 +1706,1259 @@ seguir sus bordes, durante los últimos 30 frames más o menos. Alternativas,
 aún sin elegir: dejar los márgenes negros todo el iris; extrapolar a los
 márgenes los bordes de la ventana de cada línea (un cambio del motor); o
 mantener las filas actuales.
+
+**El prototipo del iris no forma parte de esta versión.** Un experimento que prolongaba el
+iris a los márgenes (26 nov 2026) existe solo en el árbol de trabajo del responsable: necesita
+un parche del motor sin publicar (0004) y un módulo que reproduce una rutina del juego, así
+que ninguno de los dos está en un commit. Sus notas, mediciones y limitaciones no están en
+este documento; esta versión abre los márgenes fila a fila, como se describe arriba. Donde
+una comprobación de abajo dice `FSR_LOCAL_IRIS=OFF`, se refiere a esa opción local de
+compilación, que esta versión no tiene. Los tiempos que mencionan el prototipo se tomaron con
+él presente.
+
+*Compilación sin netplay* (`-DGBARECOMP_NETPLAY=OFF`, 26 nov 2026, con el módulo
+local del iris desactivado). **No** compila tal cual: una línea de `src/main.cpp` usa el tipo de
+lanzamiento de netplay (compilar ese archivo de `2d400d3` falla igual) y
+`FourSwordsLinkProbe` no enlaza (usa la vista ancha sin condición, como en
+`2d400d3`; la sonda de ese commit se leyó, no se enlazó). Protegiendo esa línea en una copia
+temporal, todo lo demás del juego compiló y enlazó, pasaron sus cinco pruebas
+`fs_` y una ejecución de dos jugadores volvió a 3:2 como está previsto. Aquí no se
+ha arreglado.
+
+## 12. Rediseño del launcher «Sala», fase 1 (28 nov 2026)
+
+Referencia visual: la maqueta del responsable (`local/design-review/Sala.png`,
+fuera del repositorio): navegación superior, tarjetas grandes, colores planos y
+un foco lavanda visible.
+
+Este texto describe las páginas con todas las formas de jugar disponibles; lo
+que cierra la beta de multijugador local está al final de la sección.
+
+**Una sola ventana.** Inicio (**Un jugador**, llamada **Jugar** antes de la beta;
+**Multijugador local**; **Netplay**),
+**Ajustes**, la pantalla de partidas y la página Local se dibujan en la propia
+ventana del launcher recomp-ui, que se puede reducir hasta 800×600. La cabecera
+lleva a Jugar, Ajustes, Controles, Archivos del juego y Mods.
+
+* **Un jugador** muestra los tres archivos del cartucho (sección 8.1) y arranca el
+  elegido con las comprobaciones del propio PLAY del launcher (aviso de BIOS,
+  parche de ROM, mods). **Multijugador local** abre la página Local (sección 10)
+  como diálogo sobre Inicio y, en la beta, tiene el foco al abrir el launcher.
+  **Netplay** abre las páginas netplay originales del
+  launcher, que conservan su propia cabecera. Sin ROM y BIOS válidas, Jugar y
+  Multijugador local llevan a Archivos del juego. La pestaña de la cabecera
+  sigue llamándose Jugar.
+* **Ajustes** contiene Modo de pantalla, Tamaño de ventana, Modelo de pantalla
+  (*Colores directos (Raw)* para `raw`), Filtrado lineal y un enlace a
+  Multijugador local; debajo, Volumen y, en *Launcher*, el tema, el idioma y
+  *Saltar el launcher al iniciar*. Los ajustes del juego son los mismos valores
+  de `config.ini` y se guardan como antes: al empezar una partida. La pantalla
+  completa exclusiva **no** se convierte; la fila avisa de que el juego local la
+  abre sin bordes.
+* **Controles**, **Archivos del juego** (ROM, partida, BIOS) y **Mods** muestran
+  los paneles originales.
+* El **tema** (oscuro, claro) y el **idioma** (inglés, español) se aplican al
+  momento y se guardan en `fsr_launcher_ui.ini` junto al ejecutable
+  (`src/fs_ui_prefs.*`). El español cubre la cabecera, Inicio, Ajustes, las
+  partidas, la página Local y sus diálogos. Controles, Mods, Netplay, el
+  contenido de los paneles de Archivos del juego, los diálogos del launcher
+  original y los errores de guardado siguen en inglés.
+* Si se salta el launcher, la pantalla de partidas se sigue abriendo en su
+  ventana, como antes, con sus colores oscuros de siempre (el idioma guardado
+  sí se aplica). Con `--slot`, Un jugador arranca ese archivo y Multijugador
+  local queda desactivado.
+
+**Cómo está hecho.** `patches/recomp-ui/0001-launcher-host-ui.patch` añade
+ganchos opcionales para el juego (tema, fuentes, estilo, cabecera, cuerpo, pie)
+y expone la acción del botón PLAY; un juego que no registre nada conserva el
+launcher original. Las páginas son `src/fs_sala.cpp`; `src/main.cpp` toma de
+ellas la elección del jugador en lugar de abrir la pantalla de partidas.
+
+**Teclado y mando.** La navegación direccional de Dear ImGui solo considera un
+nivel de ventanas hijas aplanadas mientras la ventana del launcher tenga un
+candidato propio: una página dentro de una hija anidada se saltaba a favor del
+Volver del pie. Por eso las páginas se dibujan directamente en el cuerpo del
+launcher, el pie es una ventana propia y en estas páginas los paneles originales
+están aplanados. Escape o el botón B retroceden un paso; una lista o un diálogo
+reciben antes esa pulsación y devuelven el foco al control de origen. El diálogo
+de borrado empieza ahora en **Cancelar**.
+
+**Comprobado (28 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`)**, ejecutando una
+copia del ejecutable sobre copias de los ajustes y de la partida, en una ventana
+oculta del launcher manejada con `LNG_SCRIPT` (eventos de ratón y teclado
+inyectados y un mando **virtual**):
+
+* compilación sin avisos; las seis pruebas `fs_`;
+* Inicio → Ajustes → tema e idioma → Inicio, y después 800×600 y 1920×1080, con
+  teclado, con ratón (tema, idioma, pestañas) y con el mando virtual (tema e
+  idioma); las dos opciones sobrevivieron a un reinicio;
+* capturas de Inicio y Ajustes en oscuro/inglés y claro/español a ambos tamaños;
+* la página Local y los diálogos de nombre, borrado y salto caben en 800×600; el
+  foco volvió a la tarjeta, botón o fila de origen; confirmar dos veces en
+  Borrar dejó la partida sin cambios;
+* las flechas recorrieron todos los controles de Ajustes y los de Archivos del
+  juego y Controles hasta el pie; la tarjeta Netplay llegó a la página de modo
+  netplay;
+* de las páginas a una partida, en dos ejecuciones cortas en ventana y sin
+  sonido: un tamaño 2× puesto en Ajustes y el primer archivo abrieron una ventana
+  de 480×320 y escribieron `config.ini`; Multijugador local con la proporción
+  cambiada a 3:2 la guardó y arrancó cuatro jugadores con el archivo 1 y tres
+  invitados;
+* la pantalla de partidas independiente, dibujada con un arnés temporal;
+* los ajustes y la partida del responsable no cambiaron.
+
+**Sin comprobar:** un mando físico; el launcher en una ventana visible manejado
+por una persona; escalas DPI distintas de la del equipo de desarrollo; entrar en
+una sala netplay; los avisos de BIOS distinta y de primera configuración;
+instalar un mod; capturar una asignación nueva en Controles; el número de archivo
+dentro de la partida de un jugador; volver de una partida al launcher.
+
+**Revisión independiente (28 nov 2026, `fsr-reviewer`, por lectura del
+código).** Cuatro fallos que los primeros recorridos no cubrían, corregidos el
+mismo día: el foco saltaba a la cabecera o a Volver al cerrar una lista en una
+página original (se quitó la restauración de foco propia; la de Dear ImGui lo
+devuelve); la página Local podía empezar con un guardado ilegible, lo que cerraba
+el programa (Start queda desactivado y explica por qué); B o Escape al ajustar el
+volumen salían además de Ajustes; y la pulsación que termina la captura de una
+asignación salía además de la página. También encontró las páginas netplay
+aplanadas en contra de la propia descripción del parche (corregido). Vuelto a
+comprobar con guion: el retorno de foco de la lista y de Renombrar, el guardado
+ilegible, B sobre el volumen, Escape al cancelar la captura de una tecla, los
+recorridos principales, un arranque local y las capturas. El caso de capturar un
+botón del mando no se reprodujo: en esta compilación la página de asignaciones de
+GBA solo captura teclas.
+
+**Queda para la fase 2:** las filas y los sprites de la página Local (hecho: véase
+**Página de Multijugador local** más abajo, que además sustituye al diálogo
+descrito arriba y en la beta).
+
+### Beta de multijugador local (28 nov 2026)
+
+Decisión del responsable: preparar el launcher para una beta centrada en el
+multijugador local. El rediseño de Controles, los sprites y el menú de Esc son
+bloques aparte.
+
+**Interruptores.** `src/fs_modes.h`: `kSinglePlayerOffered` y `kOnlineOffered`,
+ambos a `false`. Un jugador y netplay siguen compilados y conectados; ponerlos a
+`true` está pensado para recuperarlos (no se ha compilado así).
+
+**Lo que ve el jugador.**
+
+* Inicio conserva las tres tarjetas. **Un jugador** y **Netplay** están
+  desactivadas y llevan **Muy pronto** (*Coming Soon*); **Multijugador local** es
+  la única opción y tiene el foco inicial.
+* Una página de netplay, la pida quien la pida, vuelve a Inicio.
+* El diálogo Local tiene un botón **Partidas** (*Save files*): las partidas solo
+  se podían crear desde la tarjeta de un jugador. Abre la página de partidas para
+  crear, renombrar y borrar, sin Jugar; Volver o Escape regresan al diálogo.
+* **Ajustes:** *Saltar el launcher al iniciar* está desactivado y su valor
+  guardado se conserva; la fila de Filtrado lineal indica que solo se aplica a un
+  jugador y online (muy pronto).
+* Una ejecución interactiva sin `--slot` muestra siempre el launcher, también con
+  `skip_launcher = 1` en `config.ini`, así que una configuración anterior sigue
+  llegando a Multijugador local.
+* La pantalla de partidas independiente (no se pudo mostrar el launcher) no
+  ofrece Jugar, y su botón Online está desactivado con *Muy pronto*.
+* La línea de comandos no se restringe: `--slot` (esa partida en un jugador,
+  Multijugador local desactivado, el launcher saltado si así está configurado),
+  `--no-launcher`, `GBARECOMP_NO_LAUNCHER=1`, `--rom` y las opciones de netplay
+  conservan sus caminos.
+
+**Comprobado (28 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`)**, del mismo modo que
+arriba, sobre copias de los ajustes y de la partida:
+
+* compilación sin avisos; las seis pruebas `fs_`;
+* ratón: pulsar las dos tarjetas cerradas no hace nada; Multijugador local abre;
+* las vistas de netplay forzadas por guion terminaron en Inicio;
+* teclado: izquierda y derecha se quedan en Multijugador local, Intro lo abre,
+  Escape devuelve el foco a la tarjeta, arriba y abajo van entre las pestañas y
+  la tarjeta;
+* mando virtual: lo mismo con la cruceta, A y B, y Multijugador local → Partidas →
+  B → diálogo → B → Inicio. Los mandos físicos se ocultaron al proceso: había uno
+  conectado y el launcher escucha al primero;
+* una partida creada desde Partidas con el ratón en la partida de prueba, que el
+  diálogo ofreció después a un jugador;
+* `skip_launcher = 1`: el launcher apareció igualmente y, tras un arranque local
+  real (corto, en ventana y sin sonido), el valor seguía en 1;
+* las filas desactivadas de Ajustes; `--slot 1` (Un jugador activo, Multijugador
+  local desactivado); el diálogo Local con cuatro jugadores y 16:9 a 800×600 en
+  claro y español; la pantalla de partidas independiente en un arnés temporal;
+* Inicio en oscuro/inglés y claro/español a 800×600 y 1920×1080;
+* estas ejecuciones no cambiaron los ajustes ni las partidas del responsable.
+
+**Sin comprobar:** un mando físico en la compilación beta; el programa recurriendo
+a la pantalla de partidas independiente; `--no-launcher`, la variable de entorno
+y las opciones de netplay; una compilación con los interruptores activados.
+
+**Revisión independiente (28 nov 2026, `fsr-reviewer`, solo por lectura del
+código; sin compilar ni ejecutar).** Ningún fallo crítico, alto ni medio. Se
+detuvo una vez en su límite de turnos e informó en una única continuación, con
+cobertura parcial: los paneles originales y Mods no se leyeron enteros, así que
+que netplay solo arranque desde sus páginas es una deducción; el foco y un mando
+físico no se juzgaron ejecutando; la lista *Comprobado* de arriba no se
+verificó, ni PLAYTEST más allá de su línea sobre crear una partida. Las
+regresiones de la página Local y de las partidas, y los interruptores activados
+(sin leer el propio `fs_slots_ui.h`), no dieron nada.
+
+* Bajo, corregido el mismo día (abajo): en la pantalla de partidas independiente
+  (el recurso) nada daba el foco inicial a **Multijugador**.
+* Bajo, anterior a la beta, corregido el mismo día (abajo): esa pantalla solo
+  recibía la ROM de `--rom`, que el recurso no añade, así que sin un `.sav` no
+  podía crear la primera partida.
+* Señalado como posible camino a netplay y descartado por lectura: con
+  `RECOMP_NETPLAY_LAUNCH` definida, el host netplay de GBA no ofrece
+  `ingest_launch`, así que el launcher rechaza el registro y se cierra.
+
+**Correcciones de esos dos (28 nov 2026).** Mientras Un jugador esté cerrado,
+**Multijugador** toma el primer foco de la pantalla independiente. Cuando no hay
+`.sav`, `src/main.cpp` busca la ROM antes de abrir esa pantalla como lo hace
+`run_game()` (`rom.cfg` y, si no, un diálogo de archivo), y solo acepta el volcado
+admitido, porque la partida nueva se construye a partir de él. Con un `.sav` no
+se busca nada.
+
+* Comprobado: compilación sin avisos; las seis pruebas `fs_`; en un arnés
+  temporal que dibuja la pantalla real en una ventana oculta, con teclas y
+  botones de mando inyectados, el foco inicial, abrir y cerrar Multijugador, ir a
+  las filas y volver, y una primera partida creada con el ratón (8192 bytes); los
+  mismos pasos sin ruta de ROM no crean nada. En el programa, con el launcher
+  forzado a declararse «no disponible» desde un depurador, la pantalla recibió la
+  ruta de `rom.cfg` cuando no había `.sav` y ninguna cuando lo había; la
+  ejecución se detuvo antes de abrir la ventana. Los ajustes y las partidas del
+  responsable no cambiaron.
+* Sin comprobar: la pantalla independiente vista y usada dentro del programa; el
+  diálogo de archivo (sin `rom.cfg`, o con uno que nombre otro archivo); un mando
+  físico. Si se cancela el diálogo, crear una partida sigue fallando con «ROM too
+  small». Estas correcciones no tienen revisión independiente.
+
+**Prueba del responsable (28 nov 2026)**, ventana visible sobre una copia de
+prueba y con un mando físico de Xbox 360: comunicó que los seis pasos pedidos
+funcionaron (foco inicial de Inicio y las dos tarjetas cerradas; ir a las
+pestañas y volver; abrir y cerrar Multijugador local con el foco de vuelta en la
+tarjeta; Partidas y volver; empezar una partida con al menos dos jugadores; **B**
+dos veces en la pantalla de enlace de vuelta al launcher). El botón **Partidas**
+queda aprobado. Nota: esa copia de prueba no guarda registro de ninguna sesión
+local iniciada y su archivo de ajustes de Local no se reescribió, así que los dos
+últimos pasos constan por el informe del responsable, sin corroboración en esa
+copia.
+
+**Primer inicio sin guardado (28 nov 2026)**, con guion sobre una copia sin
+`.sav` ni archivo de ajustes de Local, launcher oculto, ratón inyectado y un
+mando virtual: Multijugador local → tres jugadores, teclado en el jugador 3, sin
+mando para el jugador 2 → Partidas → una partida creada con el mando y el ratón →
+B → el diálogo con los mismos jugadores y dispositivos y la partida nueva ya en
+el jugador 1 → pasada al jugador 3 → Start. La sesión arrancó (ventana sin
+sonido) con `files guest,guest,1, keyboard: player 3`, llegó al fotograma 1200 en
+el lobby y guardó los ajustes; el `.sav` ocupaba 8192 bytes. El mando virtual no
+existe en el proceso del juego, así que esa sesión no tenía mando. No se recorrió
+el regreso desde ella. Volver desde Partidas conserva jugadores y dispositivos;
+en esa compilación las partidas de cada jugador se asignaban otra vez desde la
+primera en uso; corregido más tarde ese mismo día (abajo).
+
+### Transiciones (28 nov 2026)
+
+Petición del responsable: menús fluidos sobre lo ya implementado, minimalistas en
+ambos temas. Controles, los sprites y el menú de Esc siguen siendo bloques aparte.
+
+| Qué | Tiempo | Cómo |
+|---|---|---|
+| Anillo de foco | 120 ms | un solo anillo se desliza del control anterior al nuevo |
+| Tarjetas y rellenos de pestaña | 120 ms | aparecen y se desvanecen |
+| Cambio de página | 170 ms | la nueva aparece y sube 8 unidades; la cabecera se queda |
+| Subrayado de pestaña | 170 ms | se desliza a la pestaña nueva |
+| Apertura de diálogo | 170 ms | aparece y sube 10 unidades sobre la página atenuada |
+| Cierre de diálogo | 150 ms | una copia de su último fotograma se desvanece y baja |
+
+Los tiempos son tiempo real (`src/fs_tween.h`), no fotogramas, y no dependen del
+juego, que no se ejecuta mientras el launcher está abierto. Todas frenan al
+llegar.
+
+**La entrada no espera** (`src/fs_motion.*`). El foco y las acciones son de Dear
+ImGui y ocurren al momento; las transiciones solo cambian lo dibujado, después de
+los controles. Un destino nuevo sustituye al que estaba en curso, así que nada se
+acumula. La copia de un diálogo que se cierra no se puede pulsar ni enfocar, se
+descarta si se abre otro, y el foco ya está de vuelta en quien lo abrió. Entre
+dos diálogos o páginas el anillo no cruza la pantalla: aparece en su sitio nuevo.
+
+**Arreglos de Volver.** Volver en Inicio sin nada que cerrar ya no quita la
+selección (Dear ImGui la ocultaba y la siguiente confirmación no hacía nada; la
+compilación anterior hacía lo mismo). Un segundo Volver mientras el diálogo Local
+regresa desde Partidas cancela ahora ese regreso.
+
+**Sin animar:** las listas desplegables, los avisos propios del launcher
+original, la pantalla de partidas independiente; el relleno que Dear ImGui pone en
+sus botones enfocados sigue cambiando al momento, bajo el anillo deslizante. En
+Controles, Archivos del juego y Mods solo se aplican el anillo, la aparición de
+página y las transiciones de los diálogos.
+
+**Comprobado (28 nov 2026)** en el launcher real, ventana oculta, copias de los
+ajustes y de la partida, con teclas inyectadas y un mando virtual: compilación sin
+avisos; las siete pruebas `fs_` (`fs_tween`: mismo resultado con cualquier ritmo
+de fotogramas, sin pasarse, cambio de destino sin saltos ni cola); capturas de
+fotogramas intermedios y finales del anillo, de una página y de los diálogos
+Local, de nombre y de borrado, en oscuro/inglés y en claro/español a 800×600;
+flechas rápidas que terminan en la última elección; Volver justo después de abrir
+el diálogo Local y justo después de abrir Ajustes; abrir, cerrar y reabrir con
+pulsaciones consecutivas; dos Volver seguidos desde Partidas; el foco de vuelta en
+la tarjeta, pestaña o botón que abrió cada cosa; la partida de prueba sin cambios.
+Un clip de una ventana visible (pantalla de 143 Hz, capturado a unos 58
+fotogramas por segundo) muestra el recorrido con el mando virtual:
+`build/diag/sala-phase1/beta/motion/` (fuera del repositorio). Los ajustes y las
+partidas del responsable no cambiaron.
+
+**Sin comprobar:** un mando físico con las transiciones; su aspecto juzgado por
+una persona; el uso con ratón más allá de los clics; escalas DPI distintas de la
+del equipo de desarrollo; volver a capturar una asignación en Controles. Un Volver
+pulsado mientras sigue apretado el botón de confirmar que abrió una página se
+ignora (una guarda anterior). Sin revisión independiente.
+
+**Prueba del responsable de las transiciones (28 nov 2026)**, mando físico de
+Xbox 360: las páginas y los diálogos se sienten bien; el anillo de foco avanzaba
+a pequeños saltos, como a pocos fotogramas por segundo. Los pasos 5 y 6
+anteriores pueden quedar como informados y sin corroborar en aquella copia.
+
+**Ritmo del anillo de foco (28 nov 2026).** Causa, medida con una traza temporal
+en una ventana visible, en una pantalla de 143 Hz y con un mando virtual: el bucle
+original del launcher espera hasta 16 ms un evento antes de cada fotograma y
+después a la pantalla, así que un anillo en movimiento tenía un fotograma cada
+unos 25 ms (mediana 24,8; 5,9 fotogramas por movimiento) y recorría cerca de la
+mitad en el primer paso. Arreglo: mientras el anillo o un resaltado se mueven,
+`src/fs_motion.cpp` envía un evento propio para que esa espera vuelva al momento;
+duraciones, curva y entrada no cambian, y el motor tampoco. Después: mediana
+8,6 ms (percentil 90 9,3; máximo 15,1), 14,4 fotogramas por movimiento, primer
+paso de cerca de una quinta parte; el anillo no retrocedió en 19 movimientos, ni
+antes ni después; la mediana de todos los fotogramas registrados siguió en 25 ms.
+Sin espera a la pantalla (la ventana oculta de pruebas) esos fotogramas van tan
+rápido como permita el equipo mientras el foco se mueve. El relleno que Dear ImGui
+pone en un botón original enfocado sigue cambiando en el primer fotograma, antes
+que el anillo: se conserva, es la respuesta inmediata a la pulsación. Evidencia:
+`build/diag/sala-phase1/beta/motion/` (fuera del repositorio). Sin comprobar: un
+mando físico tras el arreglo.
+
+**Partidas conservadas al volver de Partidas (28 nov 2026).** Al volver de
+Partidas (Volver o B) el diálogo Local conserva la partida de cada jugador.
+Renombrar la mantiene en su jugador; borrar una asignada deja como invitado solo a
+ese jugador, también si se crea otra en su hueco; la creada ahí no se asigna a
+nadie. Abrir Multijugador local de nuevo (Inicio, Ajustes) sigue dando al jugador
+N la N-ésima partida en uso. Comprobado con guion en el launcher real sobre una
+copia de prueba con dos partidas: J1 invitado y J2 con partida, ir y volver;
+renombrar la de J2; borrar la de J2 con J1 en la otra; borrar y crear en el mismo
+hueco; una apertura nueva después.
+
+### Mods cerrado en la beta (28 nov 2026)
+
+El responsable aprobó el anillo de foco tal como quedó tras el arreglo de ritmo,
+probado con el mando físico, y pidió cerrar también Mods.
+
+`kModsOffered = false` (`src/fs_modes.h`). La pestaña **Mods** sigue; con ratón,
+teclado o mando abre un aviso sobre la página que se ve (*Mods en desarrollo* /
+*Mods in development*, **Entendido** / *Got it*) en el tema y el idioma elegidos,
+con el foco en el botón. El botón, Escape y B lo cierran: la página se conserva y
+el foco vuelve a quien lo abrió. Los saltos del launcher original a Mods (un
+parche de ROM o un mod que no se puede preparar) se convierten en el mismo aviso
+sobre la página en la que estaba el jugador. Las transiciones son las de los demás
+diálogos. Los mods siguen compilados; la línea de comandos no se restringe. Esta
+compilación no carga mods en el juego local (`runtime.cpp` los omite para el tipo
+de lanzamiento que usa; leído, sin ejecutar).
+
+* Comprobado con guion sobre una copia de prueba: ratón, teclado y mando virtual;
+  cierre con el botón, Escape y B; el aviso sobre Inicio, Ajustes, Controles,
+  Archivos del juego y Partidas, en oscuro/inglés y en claro/español a 800×600; un
+  clic fuera lo deja abierto. El salto original se forzó desde un depurador en
+  Ajustes. Compilación sin avisos, las siete pruebas `fs_`; los ajustes y las
+  partidas del responsable sin cambios.
+* Sin comprobar: un mando físico; un fallo real de parche o de mod; una
+  compilación con el interruptor activado. Si un mod activado antes no se pudiera
+  preparar, el jugador vería el aviso y no podría desactivarlo desde el launcher
+  (en el equipo de desarrollo no hay ningún mod instalado). Sin revisión
+  independiente.
+
+### Controles (28 nov 2026)
+
+Petición del responsable: sustituir la imagen de la Game Boy por un mapa del
+dispositivo elegido, ayudas según el dispositivo en uso y botones de pestaña. Los
+dibujos y la lista del teclado descritos aquí se sustituyeron ese mismo día:
+véase la revisión visual más abajo.
+
+**Qué se puede asignar.** Solo el teclado: `keybinds.ini` `[player1]`, que leen
+un jugador y el jugador local que tenga el teclado. Los botones del mando son
+fijos en el juego (`src/fs_pad_map.h`, la tabla que lee `src/fs_pads.cpp`); el
+juego local mueve además con el stick izquierdo. La página lo dice y no ofrece
+reasignar mandos.
+
+**La página** (`src/fs_controls.*`, `src/fs_sala.cpp`). Elección entre Teclado,
+Xbox, Switch Pro y PlayStation, que se conserva mientras el launcher esté abierto
+y solo cambia el jugador, navegue con lo que navegue. Dibujado, sin imágenes.
+
+* Teclado: las teclas usadas van rellenas y con nombre, con las letras de la
+  distribución del jugador; las acciones en teclas fuera del dibujo o sin tecla se
+  listan. Debajo, un botón por acción captura una tecla nueva con la captura
+  original (Esc cancela, Retroceso la quita). **Más opciones del teclado** abre la
+  página original (asignar todas seguidas, restablecer).
+* Mandos: el mando con cada botón usado, su nombre impreso y la acción de GBA. En
+  el juego SDL nombra los botones frontales de Nintendo por su letra (el ajuste
+  «por posición» del launcher se borra al cerrarse: comprobado con una sonda), así
+  que en un Switch Pro A es el botón derecho; los menús del launcher confirman con
+  B, el de abajo.
+* Los atajos del teclado (`config.ini` `[KeyMap]`) se dibujan ahora en la propia
+  página: como panel aparte quedaban bajo el borde y las flechas y la cruceta los
+  saltaban hacia Volver.
+
+**Ayudas.** El pie de cada página muestra Mover, Confirmar, Volver y Pestañas
+según el dispositivo de la última entrada (una tecla o un clic: teclado; un botón
+o stick: su familia según el tipo que informa SDL; los mandos desconocidos como
+Xbox). La nota de Ajustes sobre el guardado pasó bajo su título.
+
+**Botones de pestaña.** LB/RB, L/R, L1/R1, y **Q/E** en el teclado (añadidas aquí
+para que el teclado tenga una tecla de pestaña que mostrar). No dan la vuelta;
+Mods muestra su aviso. Una pulsación con un diálogo o una lista abiertos,
+mientras se ajusta un control o se asigna una entrada, se queda ahí, también
+después de terminar hasta que se suelte el botón.
+
+**Comprobado (28 nov 2026)** con guion sobre copias de prueba, ventana oculta,
+teclas inyectadas y mandos virtuales con los identificadores USB de Xbox One,
+familia PS5 y Switch Pro (gancho de prueba `pad:attach:<vid>/<pid>`):
+compilación sin avisos, las siete pruebas `fs_`; capturas de los cuatro mapas con
+sus ayudas en español oscuro y claro y en inglés oscuro; reasignar, cancelar y
+quitar una tecla cambiando solo esas líneas de `keybinds.ini`, con `[player2]`
+intacto; un atajo capturado en `config.ini`; los botones de pestaña a través de
+las pestañas, en los dos extremos, sobre el aviso de Mods y el diálogo Local, con
+una lista abierta, ajustando el volumen y durante una captura; el mapa elegido
+conservado al navegar con otro dispositivo; flechas y cruceta llegando a los
+atajos. Los ajustes y las partidas del responsable no cambiaron. Capturas:
+`build/diag/sala-phase1/beta/controles/` (fuera del repositorio).
+
+**Sin comprobar:** ningún mando físico en esta página; hardware real de
+PlayStation y Switch Pro, incluido qué botón recibe el juego en cada uno; un
+mando de modelo desconocido; distribuciones de teclado distintas de la del equipo
+de desarrollo; mantener un botón de pestaña al terminar una captura; una tecla
+reasignada usada en una partida. Sin revisión independiente.
+
+### Controles, revisión visual (28 nov 2026)
+
+**Valoración de diseño del responsable** sobre la página anterior: conservar el
+estilo Sala y el dibujo del teclado; dar a cada mando su propia silueta frontal,
+con el Xbox 360, el Switch Pro Controller y el DualShock 4 como modelos; las
+teclas con solo su inscripción; las asignaciones en dos columnas tituladas. Es un
+juicio sobre el diseño, no el resultado de una prueba. La reasignación de mandos
+sigue sin decidir. Que una tecla reasignada a **J** llegue al juego como A del
+jugador 2 está **pendiente de confirmación del responsable**.
+
+* Mandos (`src/fs_controls.cpp`, dibujados): un contorno por modelo con sus
+  empuñaduras, sticks, cruceta (disco, cruz lisa, cuatro brazos), botones
+  frontales y centrales (Back/Start y Guide; –/+, Capture y Home; SHARE/OPTIONS,
+  panel táctil y PS). El ABXY de Nintendo va como en el mando. Cada línea termina
+  en su botón. Las acciones son las mismas de `kPadMap`.
+* Teclado: las teclas usadas van teñidas; la de la asignación enfocada o bajo el
+  ratón, rellena; la que se está capturando, contorneada. Debajo, **Tecla del
+  teclado** y **Control de GBA**, una fila por acción que captura una tecla nueva;
+  dibujo y tabla cambian en el mismo fotograma. El dibujo y los títulos se quedan
+  arriba mientras la lista pasa por debajo, se van con el final de la lista y
+  vuelven cuando las flechas regresan a ella. Los atajos conservan su sección.
+
+**Comprobado (28 nov 2026)** con guion sobre copias de prueba, ventana oculta:
+compilación sin avisos, las siete pruebas `fs_`; cada dispositivo a 800×600 en
+oscuro y claro y a 1100×880 en español oscuro, con las etiquetas leídas en las
+capturas; A reasignado a J cambiando solo esa línea de `keybinds.ini`; bajar y
+subir por la lista, entrar en los atajos y volver con teclas y un mando virtual;
+un clic sobre el dibujo que no llega a las filas de debajo. Los ajustes y las
+partidas del responsable no cambiaron. Capturas:
+`build/diag/sala-phase1/beta/controles-v2/` (fuera del repositorio).
+
+**Sin comprobar:** la mirada del responsable sobre esta revisión; mandos físicos;
+el parecido juzgado por alguien con cada modelo en la mano; el desplazamiento con
+la rueda sobre la lista. Las flechas enviadas por un guion sin fotogramas entre
+ellas se saltan la lista; con uno o tres fotogramas entre ellas la subida acaba en
+la misma fila que pulsando despacio (no se probó mantener una tecla o la cruceta
+físicas). Sin revisión independiente.
+
+### Controles: carcasas de Xbox 360 y Switch Pro (28 nov 2026, alfa de multijugador local)
+
+**Nombre:** desde esta entrada la etapa actual se llama **alfa de multijugador
+local**. Las entradas anteriores, la carpeta de capturas `beta/` y un texto del
+launcher («Sin efecto en esta beta») siguen diciendo beta; es la misma etapa.
+
+**Valoración de diseño del responsable** sobre la revisión visual: el teclado ya
+comunica bien la relación entre tecla física y botón de GBA; conservarlo, igual
+que el DualShock 4 actual. Rehacer el Xbox 360 y el Switch Pro para distinguir
+ambos **con los nombres de las pestañas tapados**. Ese criterio está **pendiente
+del juicio del responsable**.
+
+Redibujados en `src/fs_controls.cpp` a partir de fotografías frontales de
+Wikimedia Commons, solo consultadas y fuera del repositorio («Xbox 360 Elite
+Controller», «Xbox 360 Controller (8440887221)», «Nintendo Switch Pro Controller
+Zelda», una edición especial, y «Nintendo-Switch-Pro-Controller-FL»).
+
+| | Xbox 360 | Switch Pro |
+| --- | --- | --- |
+| Borde superior | dos jorobas con un hundimiento | casi recto |
+| Base y empuñaduras | un solo arco, empuñaduras redondas de una pieza con la carcasa | base plana, empuñaduras largas como piezas aparte tras una costura diagonal |
+| Hombros | banda sobre cada joroba, gatillo redondeado | botón poco curvo, pieza plana detrás |
+| Cruceta | cruz que sale de un disco | cruz lisa con cuatro flechas |
+| Sticks | sobre abultamientos, cuatro puntos en la tapa | borde ancho, centro hundido |
+| Centro | Back, Start y un Guide grande | –, +, Capture y Home |
+
+Cada línea sigue terminando en su botón; las acciones, las ayudas y los otros dos
+dibujos no cambian.
+
+**Comprobado (28 nov 2026)** con guion sobre copias de prueba, ventana oculta:
+compilación, las siete pruebas `fs_`; siete capturas de teclado y DualShock 4
+idénticas píxel a píxel a las de la entrega anterior; los dos mandos redibujados a
+1100×880 y 800×600 en español oscuro y claro, con etiquetas y finales de línea
+revisados en las capturas. Los ajustes y las partidas del responsable no
+cambiaron. Capturas, con ambos mandos juntos a la misma escala (`comparacion-*`,
+`-tapada` con los nombres de las pestañas tapados):
+`build/diag/sala-phase1/alfa/controles-v3/` (fuera del repositorio).
+
+**Sin comprobar:** el juicio del responsable; mandos físicos; el parecido juzgado
+por alguien con cada modelo en la mano. Sin revisión independiente.
+
+### Página de Multijugador local (28 nov 2026, alfa de multijugador local)
+
+Petición del responsable: el multijugador local en la propia ventana del
+launcher, en filas con el estilo Sala, con el dibujo y el color de cada puesto; la
+palabra «beta» en pantalla pasa a «alfa»; mover los puntos de las líneas de –/+
+del Switch Pro para que ambos signos se lean a 800×600.
+
+**La página** (`src/fs_sala.cpp`) sustituye al diálogo sobre Inicio. La abren la
+tarjeta de Inicio y el enlace de Ajustes; Volver, Escape o B regresan a Inicio.
+
+* Título y **Jugadores** 2–4 en una línea; el número elegido toma el primer foco.
+* Una fila por jugador activo: dibujo y **P1**–**P4** en el color del puesto (P1
+  verde, P2 rojo, P3 azul, P4 morado), la partida o **Invitado (no se guarda)**, el
+  mando y **Teclado**. Una partida o un mando sirven a un solo jugador, como antes;
+  mantener un botón del mando de una fila la contornea y dice *pulsado*.
+* Tamaño y proporción de imagen en una línea; **Empezar** y **Partidas** abajo,
+  junto a los avisos (sin dispositivo, guardado ilegible, 4 jugadores en 16:9) o,
+  si no hay, la ayuda de la opción enfocada.
+* La primera visita da al jugador N la N-ésima partida en uso. Las siguientes,
+  desde Partidas, Inicio u otra pestaña, conservan el reparto mientras el launcher
+  esté abierto; una partida que ya no está convierte en invitado solo a su jugador.
+  Después de una partida jugada los archivos se reparten de nuevo, como antes.
+* **Los botones de pestaña no actúan en esta página** y sus ayudas no los muestran:
+  un botón pulsado para saber de quién es un mando no debe sacar de ella. Las
+  pestañas siguen respondiendo al ratón. **B** en el mando que navega sigue
+  volviendo.
+* La pantalla de partidas independiente (la de respaldo) conserva su diálogo
+  Multijugador.
+
+**Dibujos** (`src/fs_link_sprites.*`), opcionales: `link_p1.png` a `link_p4.png`
+(64×64 como máximo, transparentes) en `local/sprites/links/` junto al ejecutable o
+una carpeta más arriba; se pintan con un número entero de píxeles de pantalla por
+píxel. Un archivo que falte o no se pueda leer deja esa fila solo con su etiqueta.
+Son archivos locales del responsable, derivados de las hojas «GCN Palette» de
+*Four Swords Adventures* (el primer fotograma frontal de *Walking*, 16×26, en el
+mismo sitio en las cuatro) con un guion que también está en `local/`. **No
+confirmarlos ni distribuirlos nunca.**
+
+**Comprobado (28 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`)** con guion sobre copias
+de los ajustes y de la partida, launcher oculto, mandos virtuales: compilación, las
+siete pruebas `fs_`; tres jugadores con dos mandos y un teclado a 1100×880 y
+800×600; cuatro jugadores a 800×600 en español oscuro y claro y en inglés oscuro,
+con los cuatro dibujos y Empezar visibles sin desplazar, también con dos avisos;
+sin dibujos, y con dos presentes y uno ilegible; los dibujos encontrados una
+carpeta más arriba; *pulsado* en la fila del segundo mando virtual (un cambio
+temporal del gancho de pruebas mantuvo su botón y se revirtió); las listas con una
+partida ocupada; el reparto conservado al pasar por Partidas e Inicio; borrar una
+partida asignada; LB/RB sin salir y B saliendo; un guardado ilegible desactivando
+Empezar; sin guardado; el enlace de Ajustes; el diálogo independiente en un arnés
+temporal. Un arranque local desde la página, en ventana y sin sonido, cerrado a los
+15 s: el registro decía `3 players, files guest,1,guest, keyboard: player 3`, los
+ajustes se guardaron y la partida de prueba no cambió. El Switch Pro a 800×600 en
+ambos temas; las capturas de teclado, Xbox y PlayStation comparadas salieron idénticas
+a las de la entrega anterior. Los ajustes y las partidas del responsable no cambiaron.
+Capturas: `build/diag/sala-phase1/alfa/local/` y `.../controles-v4/` (fuera del
+repositorio).
+
+**Sin comprobar:** mandos físicos; la mirada del responsable sobre la página;
+nombres reales de mandos, más largos que los virtuales; escalas de pantalla
+distintas de la del equipo de desarrollo; terminar una partida iniciada desde la
+página y volver. Sin revisión independiente. Visto y sin cambiar: la fila de idioma
+de Ajustes sigue diciendo que Controles se queda en inglés.
+
+### Multijugador local: identificación, pestañas y nota de idioma (28 nov 2026, alfa)
+
+Petición del responsable; sustituye dos puntos de la página anterior.
+
+* **Los botones de pestaña vuelven a actuar en Multijugador local** (LB/RB, Q/E),
+  salvo con una lista o un diálogo abierto, como en todas las páginas.
+* **La identificación usa un solo botón**, el *Back* de SDL, al que el launcher no
+  da uso: una columna **Identificar** lo nombra según el mando de cada fila (Back;
+  Vista en Xbox One; SHARE, Crear o Select en PlayStation; – en Switch). Al
+  mantenerlo se rellena la etiqueta, se contornea solo esa fila y dice *pulsado*;
+  los demás botones no encienden nada. La lista de mandos cerrada muestra número y
+  nombre, para que quepa; abierta, como antes.
+* El reparto se conserva al pasar por Partidas, Inicio y otras pestañas (como
+  arriba).
+* La nota de idioma dice lo que sigue en inglés en español: el contenido de
+  Archivos del juego, Más opciones del teclado, algunos nombres de teclas, los
+  diálogos del launcher original y los errores del guardado (también Netplay y
+  Mods si se ofrecen). Su fila crece con el texto, y llegar a ella con las flechas
+  desplaza hasta el final de la página.
+* «Beta» pasa a «alfa» en el README y la guía de pruebas donde describen la
+  versión actual.
+
+**Comprobado (28 nov 2026)** con guion sobre copias de prueba, ventana oculta,
+mandos virtuales: compilación, las siete pruebas `fs_`; *Back* mantenido en el
+mando que navega y en un segundo encendiendo solo su fila sin salir de la página
+(un cambio temporal del gancho de pruebas lo mantuvo y se revirtió); *Y*
+mantenido sin encender nada; los nombres en cuatro tipos de mando, en español
+oscuro e inglés claro a 800×600; RB y LB desde Local, y sin efecto con una lista
+abierta (también E y Q); la fila de idioma en ambos idiomas a 800×600; las
+páginas en español de Archivos del juego, opciones del teclado y error de guardado
+leídas para redactar la nota. Capturas:
+`build/diag/sala-phase1/alfa/identificar/` (fuera del repositorio).
+
+**Sin comprobar:** un mando físico (sigue la prueba del responsable); lo que
+envían de verdad Vista, SHARE, Crear y –, y si Steam o un controlador se queda con
+alguno; los diálogos del launcher original no se releyeron. Sin revisión
+independiente.
+
+### Multijugador local: iconos de actividad por dispositivo (28 nov 2026, alfa)
+
+Petición del responsable: ver de un vistazo qué dispositivo está enviando entrada.
+
+* Una columna **Entrada** muestra un icono de mando en la fila con mando asignado y
+  uno de teclado en la fila del teclado; con ambos, uno sobre otro. Neutros en
+  reposo; solo el icono del dispositivo que envía entrada pasa a una insignia
+  verde. Un mando asignado y no conectado muestra el icono neutro.
+* «Entrada» es **lo que lee el juego** (`src/fs_activity.*`): las teclas que
+  `keybinds.ini` [player1] da a las diez entradas de GBA y, en un mando, los botones
+  de `fs_pad_map.h` y el stick izquierdo más allá de la zona muerta del juego local
+  (`pad_buttons`, ahora compartida con la sesión). Las demás teclas, X, Y, los
+  gatillos y el stick derecho no encienden nada; el ruido del stick dentro de la
+  zona muerta tampoco.
+* Encendido mientras se mantiene, y al menos 200 ms desde el comienzo de una
+  pulsación; un observador de eventos de SDL recoge la que empieza y termina entre
+  dos fotogramas.
+* Los iconos solo miran. Las teclas y botones que además navegan (flechas, Intro,
+  la cruceta) los encienden mientras navegan. La identificación no cambia: mantener
+  *Back* contornea toda la fila (es también el Select del juego, así que el icono
+  del mando también se enciende).
+* Para hacer sitio, la lista de partidas conserva un ancho mínimo y la de mandos es
+  algo más estrecha: a 800×600 los nombres largos de mando se cortan antes.
+
+**Comprobado (28 nov 2026, `FSR_LOCAL_IRIS=OFF`):** compilación y las ocho pruebas
+`fs_`, con la nueva `fs_activity` (mandos virtuales, eventos de teclado inyectados y
+una tabla de estado de teclas: toques, pulsaciones mantenidas, ambos dispositivos a
+la vez, teclas y botones sin uso, ruido de stick, reasignación). Con guion sobre
+copias de prueba con A en J, ventana oculta a 800×600, mandos virtuales: mando en P1
+y teclado en P2, cada uno solo, ambos, al soltar, toques cortos, ruido, el stick,
+*Back*, tema oscuro y claro; una fila con ambos dispositivos, cuatro jugadores,
+inglés claro. Las teclas, botones y sticks mantenidos salieron de un cambio temporal
+del gancho de pruebas, revertido después. Capturas:
+`build/diag/sala-phase1/alfa/entrada/` (fuera del repositorio).
+
+**Sin comprobar:** un mando o un teclado físicos (las teclas mantenidas se
+escribieron en el estado de teclas de SDL), la deriva de un stick real, la ventana
+del launcher sin foco, escalas de pantalla distintas de la del equipo de desarrollo.
+Sin revisión independiente.
+
+### Multijugador local: los jugadores corren en el sitio (28 nov 2026, alfa)
+
+(30 nov 2026: las imágenes locales opcionales y las filas que se describen aquí ya
+no existen; las tarjetas leen los Links de la ROM del jugador, más abajo.)
+
+Petición del responsable, antes del menú de Esc: los Links de Multijugador local
+corren siempre, al mismo ritmo se usen o no sus dispositivos.
+
+* Archivos locales opcionales, como antes: `link_pN_walk0.png` a
+  `link_pN_walk5.png` en `local/sprites/links/`. Son los seis fotogramas frontales
+  de *Walking* de las hojas «GCN Palette», en un lienzo de 16×28 con la fila más
+  baja de cada uno abajo, de modo que los pies no se mueven y el cuerpo rebota un
+  píxel en los fotogramas 2 y 5, como está dibujado. Las cuatro hojas tienen la
+  misma geometría. Los genera `local/sprites/derive_links.ps1`. **No confirmarlos
+  ni distribuirlos nunca**, ni capturas destinadas a publicarse que los muestren.
+* Un jugador sin los seis, del mismo tamaño, muestra el `link_pN.png` fijo; sin
+  este, solo la etiqueta.
+* Un reloj para los cuatro, 83 ms por fotograma (cinco fotogramas a 60 Hz; las
+  hojas no indican tiempos): un ciclo dura medio segundo y todas las filas van en
+  el mismo paso, también una añadida después.
+* El bucle del launcher en reposo dibuja unos 40 fotogramas por segundo, lo que
+  mostraría los pasos de forma irregular: cuando faltan 34 ms o menos para un
+  cambio, la página despierta el bucle y marca el ritmo la pantalla. No mientras la
+  ventana está minimizada.
+* Se siguen pintando píxel a píxel con un número entero de píxeles de pantalla (el
+  doble al 100 %). Las filas pasan de 56 a 60 y la página se aprieta un poco, para
+  que cuatro jugadores, dos avisos y Empezar quepan en 800×600.
+
+**Comprobado (28 nov 2026, `FSR_LOCAL_IRIS=OFF`):** compilación y las ocho pruebas
+`fs_`; con guion sobre copias de prueba y mandos virtuales a 800×600: cuatro
+jugadores en oscuro, en claro con dos avisos, y solo con los dibujos fijos. Un clip
+de 18 segundos del launcher real en ventana visible (cuatro jugadores, mando en
+P1, teclado en P2; unos 5 s en reposo, luego cada uno y luego ambos; la entrada
+salió de un cambio temporal del gancho de pruebas, revertido después). En su
+grabación, muestreada unas 59 veces por segundo, el primer y el cuarto dibujo
+cambiaron siempre a la vez, y los pasos midieron 83 ms de media (de 67 a 88) tanto
+en reposo como con entrada. Clip y tira de fotogramas:
+`build/diag/sala-phase1/alfa/links/` (fuera del repositorio).
+
+**Sin comprobar:** la valoración del responsable del ritmo y los iconos; el uso de
+procesador de la página con los fotogramas añadidos; escalas de pantalla distintas
+de la del equipo de desarrollo y otras frecuencias de refresco; un mando físico
+mientras corren los dibujos. Sin revisión independiente.
+
+### Multijugador local: menú de pausa (28 nov 2026, alfa)
+
+*Su distribución se sustituyó el 2 dic 2026: véase «menú de pausa rediseñado» más
+abajo. Se mantiene el comportamiento que figura aquí (ningún GBA corre con él
+abierto, Esc o B un paso atrás, la retención al soltar, los ajustes solo de la
+sesión, la confirmación).*
+
+Petición del responsable: Esc pausa a todos los jugadores y abre un panel Sala en
+la ventana del juego, sobre la imagen, con el foco en Reanudar, los ajustes de
+pantalla disponibles durante la partida y la vuelta al launcher con confirmación.
+
+**Antes:** en una sesión local Esc cerraba el programa entero (la ventana del motor
+lo trata como «salir»).
+
+* `src/fs_pause.{h,cpp}`, dibujado con Dear ImGui en un contexto propio mediante
+  `HostWindow::set_host_ui()` del motor (parche 0007). Tema e idioma son los del
+  launcher (`fsr_launcher_ui.ini`).
+* Mientras está abierto **no avanza ninguna GBA** y la ventana no recibe teclas,
+  botones ni atajos. Esc o B retroceden un paso: salen de la confirmación o vuelven
+  al juego. Se maneja con teclado, ratón y cualquier mando conectado. Los mandos no
+  lo abren: solo se abre con Esc.
+* **Retención al soltar** (`ReleaseGate`, `src/fs_pads.h`): lo que un jugador
+  mantiene al reanudar, como Intro (Start) o la A con la que eligió Reanudar, no
+  llega al juego hasta que lo suelta.
+* Ajustes, **solo para esa partida** (no se escribe nada): pantalla completa,
+  tamaño de ventana (1×–6×, en ventana), tamaño de imagen, modelo de color de
+  pantalla y FPS en la barra de título. No se ofrecen: la proporción (las vistas
+  16:9 se preparan al empezar), el filtrado lineal (el juego local compone su
+  imagen) ni el volumen (no se pidió).
+* **Volver al launcher** (Cancelar seleccionado) termina la sesión como salir desde
+  el juego, fusionando lo guardado. Sin launcher (`--local`) el botón cierra el
+  juego y así lo dice.
+* En una ventana demasiado baja para el panel a un tamaño legible, este se desplaza
+  con el foco.
+
+**Comprobado (28 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`):** compilación y las ocho
+pruebas `fs_` (la retención, en `fs_pads`). En copias de prueba:
+* Las mismas entradas grabadas y el mismo guardado inicial, hasta el fotograma
+  1.900, sin el menú y abriéndolo dos veces a mitad (fotogramas 999 y 1.198):
+  imagen final, registro de entradas y guardado **idénticos**.
+* Desde el launcher, ventanas ocultas, teclas inyectadas y un mando virtual,
+  mediante un gancho de pruebas temporal revertido después: abrirlo dentro de una
+  fase, moverse, cambiar tamaño de imagen, modelo de pantalla y tamaño de ventana,
+  reanudar manteniendo Intro y más tarde A (ninguno llegó al juego; una pulsación
+  posterior sí), B y la cruceta, Cancelar seleccionado, Esc cancelando y la
+  confirmación reabriendo el launcher con las elecciones de Local conservadas;
+  español oscuro. Inglés claro y una ventana de 642×214 con desplazamiento, en una
+  repetición sin launcher.
+* El ejecutable final, sin cambios, en una ventana visible a la que se envió el
+  mensaje de Windows de la tecla Esc: se abrió, luego se cerró y la partida siguió.
+
+Capturas: `build/diag/sala-phase1/alfa/pausa/` (fuera del repositorio).
+
+**Sin comprobar:** un teclado o mando físicos usados por una persona; cambiar a
+pantalla completa desde el menú; la lectura de FPS; cuatro jugadores o 16:9 con el
+menú; escalas de pantalla distintas de la del equipo de desarrollo; salir mientras
+el juego escribe su guardado (el final de la sesión lo fusiona igual que al cerrar
+la ventana); perder un mando con el menú abierto. Sin revisión independiente.
+
+**Prueba del responsable (30 nov 2026).** El responsable terminó la prueba del
+menú de pausa e informó de que **todo funcionó bien**; el informe no dice qué se
+probó. Copia `local/prueba-pausa/` (fuera del repositorio): el ejecutable del 28
+nov (mismo SHA-1 que en `build\`), los ajustes del responsable con el juego local
+en 2 jugadores (mando 1 como P1, teclado como P2) y una copia del guardado. Leído
+de su sesión `2026-11-30_11-03-35` (3:2, 4× ajustado, pantalla completa sin
+bordes, pantalla raw, partida 1 e invitado):
+
+* El menú se abrió diez veces, fotogramas 2323–8545; cada muestra de 600
+  fotogramas entre 1800 y 8400 tiene a ambos jugadores en una fase (modo 2, fase
+  4). Solo se abre con Esc.
+* Cambiado desde el menú: modelo de color de pantalla; tamaño de imagen a entero y
+  de vuelta a ajustado (aquí ambos dieron vistas de 960×640); pantalla completa
+  desactivada y luego activada; la lectura de FPS activada. El tamaño de ventana no
+  se cambió.
+* La vuelta al launcher se confirmó en el fotograma 8545 y el launcher volvió a
+  abrir el mando. El guardado de prueba y los ajustes y el guardado originales no
+  cambiaron (SHA-1).
+* Entradas: P1 usó varios botones, P2 solo Start (tres pulsaciones). No había
+  ningún botón del juego mantenido en ninguna apertura; la siguiente entrada
+  registrada llegó 35–143 fotogramas después de cada reanudación que la tuvo. El
+  registro solo guarda lo que llega al juego: no muestra si actuó la retención al
+  soltar, qué dispositivo se movió por el menú ni qué estaba seleccionado en la
+  confirmación.
+
+Visto en ese registro, no comunicado por el responsable:
+
+* La sesión empezó sin mando, aunque el launcher lo había abierto; P1 lo recibió
+  entre los fotogramas 582 y 600. El paso de eventos se detuvo 121,3, 115,5, 411,8,
+  172,1 y 127,7 ms en los fotogramas 532, 545, 577, 582 y 673. Causa no
+  establecida.
+* En ventana desde el menú, la ventana midió 1928×640 en una pantalla de 1920×1080
+  (4×, 2 jugadores), 8 píxeles más ancha que la pantalla. Cómo se vio no consta.
+
+Una sesión de `build\` del 29 nov (4 jugadores, sin mando, en la sala de enlace,
+modo 9) también muestra el menú usado para los FPS, el tamaño de imagen, la
+pantalla completa, el modelo de pantalla y la vuelta confirmada; no se comunicó
+ninguna valoración sobre ella.
+
+**Sigue sin comprobar:** el menú dentro de una fase con cuatro jugadores, o en
+16:9; perder un mando con el menú abierto; salir durante una escritura del
+guardado; otras escalas de pantalla; el ajuste de tamaño de ventana usado por una
+persona. Sin revisión independiente.
+
+### Multijugador local: menú de pausa rediseñado (2 dic 2026)
+
+Petición del responsable: un panel amplio en la ventana del juego, con la partida
+detenida y ligeramente oscurecida detrás, organizado como el menú de referencia de
+Ship of Harkinian: cabecera con **Pausa** y **Reanudar** (con el foco al abrir),
+las categorías **Partida** y **Pantalla** a la izquierda y las opciones de la
+seleccionada a la derecha; la tipografía, los colores, el foco y las transiciones de
+Sala; teclado, ratón y mando; las ayudas del dispositivo en uso; Esc y B como
+antes; el botón que confirmó Reanudar soltado antes de que el juego vuelva a
+leerlo.
+
+* **Panel.** 780×500 unidades de diseño, escalado a la ventana (de 0,75× a 1,75×,
+  con la altura de la ventana entre 720 por encima de 1×): 780×500 píxeles a
+  800×600, 1170×750 a 1920×1080. Centrado, con el fondo opaco al 82 %
+  (`kPanelAlpha`) sobre un oscurecimiento del 40 % de toda la ventana (`kDim`). Una
+  ventana demasiado pequeña desplaza las opciones.
+* **Cabecera.** *Pausa* con una línea debajo (todos los jugadores están en pausa, o
+  el jugador al que le falta el mando) y **Reanudar** a la derecha, en el color de
+  acento y con el foco al abrir.
+* **Partida.** *Volver al launcher* (*Cerrar el juego* si no hay launcher). Un
+  diálogo sobre el panel pide confirmación con **Cancelar** seleccionado y el botón
+  que confirma en el color de aviso.
+* **Pantalla.** Una insignia *Solo esta sesión* y una línea: se pierde al volver al
+  launcher o cerrar el juego, los Ajustes del launcher no cambian. Grupo
+  *Ventana*: Pantalla completa, Tamaño de ventana (1×–6×, solo en ventana), FPS en
+  la barra de título. Grupo *Imagen*: Tamaño de imagen, Modelo de pantalla. Los
+  mismos cinco ajustes de antes; la proporción se elige antes de empezar (se dice
+  bajo la lista). La categoría y su página se conservan entre aperturas de una
+  sesión.
+* **Navegación.** Explícita, no la de Dear ImGui por posición en pantalla, que
+  dependía del camino seguido (una fila junto a un control más alto no siempre se
+  alcanzaba): arriba y abajo recorren en orden los controles de una columna,
+  derecha va de una categoría a sus opciones e izquierda vuelve, izquierda y
+  derecha cambian el valor de Tamaño de ventana y de Modelo de pantalla, Q/E o
+  LB/RB cambian de categoría, y un clic funciona en todas partes. Esc o B: salen de
+  la confirmación y, si no, reanudan. Teclado, ratón y todos los mandos se mueven en
+  él. El pie muestra el dispositivo en uso (teclado, Xbox, Switch, PlayStation) con
+  *Categorías* para Q/E. El foco se da a un control justo después de dibujarlo
+  (`ImGui::SetFocusID`); `SetKeyboardFocusHere` no surtía efecto cuando coincidía
+  en el mismo fotograma con una pulsación de izquierda o derecha.
+* **Transiciones** de Sala (`src/fs_motion.*`, `src/fs_tween.h`, tiempo real): el
+  anillo de foco se desliza (120 ms), la página de opciones aparece y sube al
+  cambiar de categoría (170 ms; la cabecera y la lista de categorías no se
+  mueven), la confirmación aparece y sube (170 ms) y se va (150 ms), y el propio
+  panel aparece y sube al abrirse (170 ms). Al cerrarse no hay transición: el
+  juego debe seguir de inmediato.
+* **Retención al soltar** (`ReleaseGate`): sin cambios. Se arma cada vez que el
+  menú se cierra, por Reanudar, Esc, B o un clic, y retiene del juego lo que un
+  jugador mantiene hasta que lo suelta.
+* Archivos: `src/fs_pause.{h,cpp}` reescritos; `fs_motion` tomó un argumento
+  opcional para no tocar el bucle del launcher, y `fs_controls` una palabra
+  opcional para la ayuda de Q/E.
+
+**Ayuda de prueba.** `FSR_PAUSE_SCRIPT` maneja el menú en una sesión sin ventana
+visible (`SDL_VIDEODRIVER=dummy`: renderizador por software, una ventana de
+cualquier tamaño) con órdenes separadas por `;`, una por paso (un fotograma
+presentado): `wait:N`, `size:WxH`, `open`, `close`, `escape`,
+`key:Down|Up|Left|Right|Return|E|Q`, `pad:Down|Up|Left|Right|A|B|L1|R1`,
+`device:keyboard|xbox|switch|playstation`, `category:0|1`, `launcher:1|0`,
+`click:X,Y` y `shot:RUTA` (un BMP de lo que muestra la ventana). Con ella activa el
+menú escribe además por stderr qué control tiene el foco y qué hizo cada
+pulsación. Sin la variable no se ejecuta nada.
+
+**Comprobado (2 dic 2026, Windows, `FSR_LOCAL_IRIS=OFF`).**
+
+* Compilación sin avisos; las nueve pruebas `fs_`.
+* Sesiones sin ventana visible con dos invitados sobre una fase real (la primera,
+  desde cerca del fotograma 2.400; el menú en el fotograma 2.724): capturas de
+  Pantalla y de Partida a 800×600 y 1920×1080, en inglés y en español, oscuro;
+  800×600 en español claro.
+* Mismas entradas y guardado con el menú abierto dos veces (fotogramas 2.702 y
+  3.003, con teclas, un cambio de categoría, Intro en un control y Esc) y sin
+  abrirlo: la imagen final, el registro de entradas y el guardado son
+  **idénticos**; el juego no corre mientras está abierto.
+* Foco con teclado (cada control en los dos sentidos, los extremos donde no hay
+  nada más allá, izquierda desde una fila simple hasta su categoría, derecha hacia
+  la página, los cambios de valor, Q/E) y con órdenes de mando (cruceta, A, B): como
+  se lista arriba. La confirmación: Cancelar con el foco, derecha e izquierda entre
+  sus botones, Esc y B cerrándola con el menú todavía abierto, confirmar terminando
+  la sesión.
+* Reanudar con Intro, con A, con Esc, con un clic en él y con B: cinco aperturas,
+  cinco cierres.
+* **Cuánto duran los cambios.** Los cinco ajustes cambiados desde el menú en una
+  sesión (pantalla completa activada y desactivada, ventana 4×, lectura de FPS,
+  tamaño de imagen entero, el modelo *sin luz*), cada uno aplicado y registrado;
+  `config.ini`, `fsr_local_settings.ini` y `keybinds.ini` sin cambios, byte por byte
+  y en hora.
+* **Desde el launcher**, en una ventana de juego visible (unos segundos, sin sonido):
+  Multijugador local, dos invitados, Empezar, el menú en el fotograma 242, Partida,
+  *Volver al launcher*, la confirmación (Cancelar seleccionado), confirmar:
+  *back to the launcher confirmed* y el launcher de nuevo a la vista; los dos `.sav`
+  sin cambios. `config.ini` tiene los mismos ajustes después (el launcher reescribe
+  ese archivo al arrancar; los bytes difieren solo en los finales de línea).
+
+**Lo que muestran las capturas** (lectura mía, no del responsable): a 1920×1080 las
+opciones se leen bien y la fase sigue reconocible a través del panel; a 800×600 el
+panel casi llena la ventana y la fase, una banda en el centro, se ve tenue detrás, y
+las líneas grises pequeñas sobre partes claras de la imagen son las que peor se
+leen. Con opacidad del 90 % la fase se reconocía peor en los dos tamaños; con el
+80 %, mejor. Los iconos de ayuda del pie conservan su tamaño fijo, así que a 1080p
+se ven pequeños. Capturas: `local/prueba-dos/capturas/f800*.png`, `f1080*.png`
+(fuera del repositorio).
+
+**Sin comprobar:** un teclado o un mando físicos usados por una persona (las
+órdenes de mando son teclas de Dear ImGui con la bandera de mando del backend
+puesta por la ayuda de prueba, no eventos de mando de SDL); el botón de confirmar
+mantenido al reanudar (la retención no cambia y la cubre `fs_pads`, no se ejercitó
+aquí de principio a fin); cuatro jugadores; 16:9; otras escalas de pantalla; perder
+un mando con el menú abierto; pantalla completa desde el menú en una pantalla real
+(la pantalla sin ventana visible es de 1024×768); cómo lo ve el responsable. Sin
+revisión independiente.
+
+### Primer arranque y archivos del juego, recorridos (30 nov 2026)
+
+Petición del responsable: ver qué encuentra un jugador en una copia limpia antes
+de cambiar el flujo. **El programa no se cambió.** El ejecutable del 28 nov con
+`assets/`, en carpetas nuevas bajo `local/prueba-arranque/` (fuera del
+repositorio; capturas en `capturas/`), launcher oculto, `LNG_SCRIPT`, mandos
+físicos ocultos al proceso, sin audio. El diálogo de archivos de Windows **no** se
+mostró: un punto de parada de gdb en `launcher_try_pick_file` devolvió la ruta y
+el código del propio programa hizo el resto. Los archivos incorrectos se crearon
+con ceros y texto; la ROM y la BIOS solo las abrió el programa. Ventana por
+defecto 1100×880.
+
+**Funciona.**
+
+* Primer arranque: Inicio, foco en el juego local. Sin archivos, el juego local
+  lleva a Game files con *Choose your game ROM and GBA BIOS first.*
+* Una ROM incorrecta dice *ROM not recognized* con el motivo; un archivo que empieza
+  como un ZIP y se llama `.gba` pide extraerlo. La ROM correcta dice *ROM verified*.
+* La ROM y la BIOS se recuerdan al cerrar sin jugar; después el juego local abre.
+* Sin guardado ambos jugadores son invitados; Start abrió una sesión en ventana
+  (ruta del guardado fijada con `--save-path`), las dos GBA estaban en la sala de
+  enlace (modo 9) en el fotograma 1200 y cerrar la ventana la terminó.
+* Con el teclado al tamaño por defecto, una, dos y tres pulsaciones de abajo llegan
+  a Browse For ROM, Import y el botón Browse de la BIOS.
+
+**Dónde puede atascarse un jugador.**
+
+* **Una BIOS incorrecta se rechaza sin ningún mensaje** (tamaño erróneo, contenido
+  erróneo y sobre una buena, que se conserva). Leído en el código: el panel System
+  de GBA no dibuja el motivo que el modelo guarda.
+* **Una ruta de BIOS recordada o preestablecida que no sirve** (un archivo de
+  contenido erróneo nombrado en `bios.cfg`; el `game.toml` del repositorio junto al
+  programa, que nombra un archivo que no está): el juego local abre con normalidad
+  y Start muestra *BIOS not ready to Play*, que habla de una compilación, un disco,
+  unas herramientas y OpenBIOS. *Generate & rebuild* está desactivado. En el primer
+  caso *Use OpenBIOS* borró la BIOS sin mensaje (se eliminó `bios.cfg`) y el
+  siguiente Start llevó a Game files.
+* Con ese `game.toml`, la primera visita a Game files informa además de *ROM
+  unreadable… moved or deleted* sobre un archivo que el jugador nunca eligió.
+* El mensaje de la ROM pide *The Legend of Zelda: Four Swords (USA)* y un SHA-1; no
+  nombra el cartucho, *A Link to the Past & Four Swords*.
+* Con ambos archivos aceptados, el aviso *Choose … first* sigue en pantalla, la
+  BIOS solo muestra su ruta (sin marca de verificada) y la página no ofrece un paso
+  hacia el juego local (la pestaña Play o Back).
+* A 800×600 la fila de la BIOS queda bajo la parte visible; abajo pasa de Import a
+  Back y la página no se desplaza (teclado; el mando virtual también acabó en
+  Back). No se probaron otras combinaciones de teclas.
+* Nada en Inicio dice que hacen falta archivos; en Game files el foco empieza en la
+  pestaña, no en un botón.
+* **Ubicación del guardado.** Sin `game.toml` el guardado es el nombre de la ROM
+  con `.sav`, junto a la ROM: esta copia limpia listó dos partidas de un `.sav` que
+  ya estaba allí mientras Game files decía *no save yet* (leído en el código: esa
+  fila recibe la ruta fija por defecto). Con `game.toml` es `saves/` junto a él
+  (leído en el código).
+
+**Sin comprobar:** el propio diálogo de Windows; ratón o mando usados por una
+persona; un equipo sin MSYS2; una BIOS recordada cuyo archivo ya no está (según el
+código se descarta y aparece como requerida); crear un primer guardado en esta
+copia; volver al launcher desde la sesión; español (estos paneles están en inglés,
+arriba); rutas con caracteres no ASCII. Sin revisión independiente.
+
+### Archivos del juego en el estilo Sala (30 nov 2026)
+
+Petición del responsable: que un jugador nuevo sepa qué ROM necesita, vea cuándo
+ha sido aceptada y pueda continuar a multijugador local desde la misma página.
+Sustituye los paneles originales de esta pestaña.
+
+* Una tarjeta nombra el cartucho (*A Link to the Past & Four Swords*, EE. UU.,
+  `AZLE`, un `.gba` sin comprimir), pide una copia del cartucho propio y da su
+  SHA-1.
+* Una segunda tarjeta muestra el estado del archivo elegido, con una marca propia y
+  no solo con el color: todavía ninguno; **aceptado**, con el nombre; o no
+  aceptado, con el nombre y uno de tres motivos (archivo comprimido; ilegible;
+  cualquier otro archivo). *Elegir ROM* abre el selector del propio launcher
+  (`launcher_backend_browse_rom()`, añadida al parche de recomp-ui); *Copiar
+  datos* copia el informe del launcher, en inglés.
+* **Continuar a multijugador local** se activa cuando el archivo es aceptado y
+  abre la página Local. Justo después de elegir uno válido recibe el foco; sin
+  ROM, Un jugador y Multijugador local llegan aquí con el foco en *Elegir ROM*.
+* El aviso anterior *Elige primero la ROM del juego* ya no aparece en la
+  compilación por defecto.
+* **Importar y borrar la partida.** La fila de guardado original nombra un archivo
+  fijo (`saves/four_swords_usa.sav`). La página ofrece el panel original (*Importar
+  o borrar la partida*, en inglés) solo cuando ese es el archivo que usa el juego,
+  como con el `game.toml` del repositorio; una copia sin él, como la de un jugador,
+  no tiene ese botón. La ubicación del guardado no cambia y sigue pendiente. El responsable decidió
+  mantenerlo así (30 nov 2026).
+* La compilación `FSR_FREE_BIOS=OFF` añade la fila de BIOS original bajo la tarjeta
+  de la ROM (no compilada).
+* Español: la página está traducida; el panel de partida original y el selector
+  integrado de reserva siguen en inglés, y la nota de idioma lo dice.
+
+**Comprobado (30 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`)** a 800×600, con guion
+en carpetas nuevas, launcher oculto, mandos físicos ocultos y sin audio:
+compilación y las ocho pruebas `fs_`; el parche sobre fuentes fijadas limpias de
+recomp-ui da los archivos en uso. En español e inglés con teclado: sin ROM, un
+archivo que empieza como un ZIP, uno erróneo, uno inexistente, una selección
+cancelada, la ROM aceptada, Continuar, Esc y otra vez la pestaña. Inglés claro con
+ratón e inglés oscuro con mando virtual, ambos hasta la página Local. En español:
+reapertura con la ROM recordada, flechas hacia abajo y la nota de idioma. En
+español e inglés con `game.toml`: el botón de la partida, el panel original y la
+vuelta; en español, con ese archivo nombrando una ROM que no está. Nada obligó a
+desplazar Archivos del juego. Los ajustes y guardados del responsable no
+cambiaron. El diálogo de archivos lo respondió, y el portapapeles lo interceptó,
+gdb conectado después del arranque: lanzar el programa bajo gdb esa tarde dejaba a
+menudo esperando al launcher oculto (causa sin establecer; una ejecución sin gdb
+no se atascó). Capturas: `local/prueba-sala-archivos/` (fuera del repositorio),
+que guarda también el ejecutable anterior en `antes/`.
+
+**Sin comprobar:** el propio diálogo de Windows; una persona, un mando físico o una
+ventana visible; pulsar Empezar tras Continuar en esta compilación (el recorrido
+hasta una fase de la sección 8.2 usó la anterior); Import y Clear del panel
+original; el selector integrado; la compilación `OFF`; Linux; otras escalas de
+pantalla; rutas no ASCII. Sin revisión independiente. Visto de nuevo: sin
+`game.toml`, la página Local lista las partidas de un `.sav` que ya esté junto a
+la ROM.
+
+### Multijugador local con tarjetas de jugador: exploración (30 nov 2026)
+
+Petición del responsable: explorar una tarjeta por jugador (distribución al modo de
+Castle Crashers, con el diseño de Sala) y averiguar primero si cada tarjeta puede
+mostrar el Link verde, rojo, azul o morado leído localmente de la ROM que el
+jugador ya eligió. Las hojas de GameCube quedan fuera del paquete público. **No
+cambió nada en el programa.**
+
+**Cómo se averiguó.** `FourSwordsLinkProbe`, cuatro invitados, hasta la fase del
+tutorial; volcados de memoria para los sprites y una traza temporal en la sonda,
+retirada después, sobre las escrituras en la memoria de vídeo y las paletas. La
+ROM la cargó solo el programa. `GBARECOMP_DMA_WATCH_ADDR`, del motor, mostró que
+estos tiles no se copian por DMA.
+
+**Hallado** (ROM USA, SHA-1 `a272055a…`; direcciones como las ve la consola,
+desplazamiento en el archivo = dirección − `0x08000000`):
+
+* Los cuatro Links usan **los mismos gráficos**: idénticos en los 60 fotogramas
+  seguidos comparados mientras los cuatro recibían la misma entrada de caminar.
+  Cada jugador tiene su paleta OBJ (bancos 7–10: P1 verde, P2 rojo, P3 azul, P4
+  morado) y 32 tiles propios en memoria de vídeo (desde los tiles 0, 32, 64, 96).
+* Los tiles son **4bpp sin comprimir**, copiados desde la ROM con `CpuFastSet`;
+  las 1.408 palabras comprobadas coinciden con la ROM en la dirección trazada.
+
+  | Pose, mirando abajo | Dirección en ROM | Tiles |
+  |---|---|---|
+  | quieto | `0x084526D4` | 7 |
+  | primer paso | `0x08452CF4` | 12 |
+  | bucle de caminar, 9 poses | `0x08452E74`, `0x08452FB4`, `0x084530B4`, `0x084531B4`, `0x084532B4`, `0x08453434`, `0x08453574`, `0x08453674`, `0x08453774` | 10, 8, 8, 8, 12, 10, 8, 8, 8 |
+
+* Cada pose de caminar duró **3 fotogramas del juego**; tras el primer paso, las
+  nueve del bucle se repitieron cada 27 fotogramas. Se vio poco más de una vuelta
+  antes de que los Links toparan con una pared.
+* Paletas: **cuatro de 32 bytes** en `0x0844DD74`, `0x0844DD94`, `0x0844DDB4`,
+  `0x0844DDD4` (P1 a P4), cargadas a través de EWRAM al empezar la fase; los
+  colores 1–15 de cada una coinciden con los usados en pantalla. Entre jugadores
+  solo cambian los colores 3, 4, 5 y 7 (y el 0, transparente).
+* Las nueve poses, la de quieto y los cuatro colores caben en un mismo lienzo de
+  18×25 con los pies en su sitio.
+
+Es decir, el launcher podría leer unos 3 KB de la ROM verificada en direcciones
+fijas, decodificarlos en memoria y dibujarlos, sin escribir ni distribuir nada.
+
+(Respondido ese mismo día, sección siguiente.) **Sin averiguar entonces:** dónde guarda la ROM cómo se colocan las piezas de cada pose
+(aquí leído de OAM; el programa lo necesita, de una tabla trazada o como números
+en el código, que serían datos sacados del juego y es una decisión del
+responsable); otras direcciones y acciones; si otro estado usa otras
+paletas (irrelevante para leer direcciones fijas, sin comprobar); una segunda
+vuelta completa del bucle.
+
+**Maquetas** (HTML dibujado por un navegador sin ventana, no por el launcher):
+`local/prueba-tarjetas/maqueta/`, cuatro jugadores a 1920×1080 y 800×600, más una
+variante a 800×600 con un emblema del color del asiento en lugar del personaje
+(en esta versión la alternativa es la etiqueta P1 a P4),
+para cuando no se quiera o no se pueda mostrar. Cuatro tarjetas en la columna de
+1180 de ancho, cada una con asiento y color, personaje o emblema, partida o
+invitado, mando, botón de teclado, iconos de actividad y botón de identificación;
+Jugadores, Imagen, Proporción, Empezar y Partidas se conservan. Los HTML animan el
+caminar con un solo reloj para los cuatro, hagan lo que hagan los dispositivos.
+Contienen gráficos del juego: **nunca subirlos ni distribuirlos**. Propuesto y sin
+dibujar: con 2 o 3 jugadores, las demás tarjetas atenuadas en su sitio. Pendiente
+de la revisión del responsable; la navegación con flechas y mando entre tarjetas
+no está diseñada en detalle. Sin dibujar el tema claro ni el inglés.
+
+### Multijugador local: cuatro tarjetas de jugador (30 nov 2026)
+
+El responsable aprobó la fila de cuatro tarjetas, también a 800×600, pidió primero
+averiguar cómo coloca el juego las piezas de cada pose y, si el ciclo podía
+reconstruirse desde la ROM validada del jugador, implementar las tarjetas.
+
+**Cómo las coloca el juego.** No calcula nada más que sumar la posición del
+personaje: sigue tablas de la ROM. Hallado con una traza temporal en la sonda sobre
+las escrituras del búfer de sprites, los campos de animación del objeto del jugador
+y el código recompilado que los lee (`0x08000CFC`, `0x08003870`–`0x080038B2`); el
+código de la sonda se restauró después.
+
+| Tabla (ROM USA) | Dirección | Formato |
+|---|---|---|
+| Animaciones | `0x08003228` | por sprite y luego por animación, una lista de pasos de 4 bytes: fotograma, tiempo en fotogramas del juego, ajustes, indicadores; el indicador `0x80` la termina y le sigue un número de 16 bits de bytes que retroceder |
+| Fotogramas | `0x080034E8` | +0 desplazamiento de los tiles; +`0x10` una tabla por fotograma: número de tiles, primer tile |
+| Gráficos | `0x0844DD74` | empieza con las paletas de los cuatro jugadores; los tiles están aquí más el desplazamiento |
+| Piezas | `0x0862F52C` | por sprite y luego por fotograma: un número y 5 bytes por pieza: x con signo, y con signo, forma-tamaño-volteos-bits altos del tile, tile, paleta |
+
+Link es el sprite 0 y la caminata de frente es la animación 6: fotogramas 7 a 16,
+3 fotogramas del juego cada uno, retrocediendo 36 bytes, así que **el 7 se muestra
+una vez y se repiten del 8 al 16** (27 fotogramas). Son los datos del juego y
+coinciden con lo observado.
+
+**En el programa.**
+
+* `src/fs_link_portraits.{h,cpp}` sigue esas tablas en una imagen de cartucho y
+  rechaza lo inesperado sin leer fuera de ella. En el código solo hay direcciones:
+  ningún píxel, color ni posición de pieza del juego.
+* `src/fs_link_sprites.{h,cpp}` lee la ROM elegida, **solo si su SHA-1 es el
+  esperado**, y dibuja el Link de cada puesto a un número entero de píxeles de
+  pantalla, los cuatro con un mismo reloj. No se escribe nada en disco. Si no puede,
+  cada tarjeta muestra la etiqueta **P1 a P4** en el color del puesto, dibujada
+  con la fuente de la interfaz; las partidas y Empezar funcionan igual. Las
+  comprobaciones de abajo se hicieron con un **emblema de Pedestal** en ese lugar
+  (un símbolo que proviene de Recraft, según dijo el responsable el 1 dic 2026);
+  **falta comprobar el permiso para distribuirlo**, así que el emblema y sus datos
+  quedan fuera de esta versión, y la etiqueta no se ha visto en pantalla.
+* Las imágenes opcionales de las hojas de GameCube ya no se leen.
+* Tarjetas: puesto y retrato, partida o invitado, mando (número sobre nombre),
+  teclado, iconos de actividad y botón de identificación (mantenerlo rodea la
+  tarjeta con el color del puesto). Desaparecen los textos repetidos de la maqueta:
+  sin palabras de cabecera y el teclado se nombra una sola vez. Un puesto en juego
+  sin nada que lo mueva dice en su tarjeta *Conecta un mando o asigna el teclado*;
+  se quitó el recuento de esos jugadores bajo las tarjetas.
+* Con 2 o 3 jugadores las demás tarjetas siguen, atenuadas, con *No juega*; no
+  tienen controles, así que teclas y mandos no llegan a ellas. Sus retratos siguen
+  caminando (cambiado el 1 dic, sección siguiente).
+* Las tarjetas ocupan la altura que queda; en esta página el pie mide 52 unidades
+  en lugar de 62. A 800×600 los retratos se dibujan a 4×.
+
+**Comprobado (30 nov 2026, Windows, `FSR_LOCAL_IRIS=OFF`).**
+
+* Compilación; nueve pruebas `fs_`, con la nueva `fs_link_portraits` sobre una
+  imagen inventada.
+* El decodificador, ejecutado sobre la ROM real, frente a los sprites que el juego
+  había puesto en memoria de vídeo: **36 de 36 imágenes iguales píxel a píxel**
+  (nueve poses, cuatro colores).
+* Capturas del launcher a 800×600 (claro, inglés): cada tarjeta mostró las nueve
+  poses, las cuatro a la vez, píxel a píxel en su color.
+* Copias fuera del proyecto con el ejecutable, `assets/` y `licenses/`, launcher
+  oculto, mandos físicos ocultos, sin audio. La ROM se quedó en su carpeta (no se
+  permitió copiarla) y la partida fue una ruta dentro de la copia, así que no se usó
+  ningún otro archivo de juego. ROM elegida en el diálogo (respondido por gdb
+  conectado tras el arranque), Continuar, cuatro jugadores, Empezar: ventana
+  **visible**, entradas grabadas, los cuatro en una fase en el fotograma 2400.
+* Mandos virtuales: actividad de cada mando y del teclado, el botón de
+  identificación mantenido (gancho de prueba temporal, retirado después), el aviso
+  de mando desconectado, 800×600 y 1920×1080; 2 y 3 jugadores con las flechas sin
+  entrar en las tarjetas atenuadas.
+* Alternativa, haciendo fallar una vez al decodificador con gdb: emblemas (la versión local; la etiqueta de esta no se dibujó en esa prueba), partidas
+  cambiadas con el ratón y Empezar hasta una sesión visible con una copia del
+  guardado (sin cambios).
+* El ejecutable no contiene rutas a imágenes de `local/`.
+
+Capturas: `local/prueba-tarjetas/capturas/` (fuera del repositorio).
+
+**Sin comprobar:** una persona; mandos físicos y sus nombres reales (los largos se
+cortan); el ratón sobre cada control; la navegación con mando por las tarjetas más
+allá de los recorridos probados; otras escalas de pantalla; una ROM o un archivo
+reales con los que falle la lectura (solo el fallo forzado); uso de procesador;
+Linux. Sin revisión independiente. Las formas del emblema quedan en el árbol de trabajo
+del responsable y fuera de esta versión: proviene de Recraft (responsable, 1 dic
+2026) y **falta comprobar el permiso para distribuirlo**, antes de publicar. La
+etiqueta que lo sustituye no se ha visto.
+
+### Multijugador local: tarjetas, sombra, borde y poses (1 dic 2026)
+
+La sesión manual del responsable sobre las tarjetas (su comentario cubre **solo la
+presentación visual**) encontró que la sombra ovalada de Link llegaba por debajo
+del retrato, hacia *Partida*, y pidió que la franja de color y la tarjeta se vean
+como una sola pieza, con las esquinas alineadas y el foco visible, y que la
+animación siga el estado del puesto. La copia de prueba de esa sesión no tiene
+registro de sesión local, así que desde ella no se arrancó ninguna partida; el
+guardado y los ajustes originales no cambiaron.
+
+**Causas.** La media altura de la sombra era mayor que el hueco que quedaba bajo
+los pies. La franja de 6 píxeles se dibujaba como una forma propia, que Dear ImGui
+redondea con 5 píxeles como mucho, frente a los 14 de la tarjeta.
+
+**Ahora.**
+
+* Los pies quedan sobre el borde inferior del retrato a la media altura de la sombra
+  más un margen, y la sombra se recorta al retrato. Para mantener a Link a 4× a
+  800×600, el hueco superior y las dos listas cedieron 4 unidades.
+* La franja son las 6 unidades superiores de la propia forma redondeada de la
+  tarjeta; el contorno de identificación va justo por dentro de esa forma.
+* Los dos rótulos de las listas van 3 unidades más arriba: el anillo de foco cruzaba
+  su parte baja (ya ocurría antes de este cambio).
+* Un puesto que no juega: Link atenuado **en reposo**, de frente. Un puesto en juego
+  sin nada que lo mueva: en reposo, a color, con su aviso. Un puesto en juego con el
+  teclado o un mando conectado: **caminando**, haya entrada o no. Sustituye al
+  comportamiento del 30 nov, en el que todas las tarjetas caminaban. **Cambiado de
+  nuevo ese mismo día** (sección siguiente): los dispositivos ya no deciden la pose.
+* El reposo es la **primera imagen de la animación 2** de las mismas tablas; el juego
+  sigue con un parpadeo, que no se muestra. Mismo lienzo que la caminata (18×25),
+  así que no cambian el tamaño ni el sitio.
+* Un cambio de dispositivo hecho en la página la vuelve a dibujar enseguida.
+
+**Comprobado (1 dic 2026, Windows, `FSR_LOCAL_IRIS=OFF`; launcher oculto, mandos
+físicos ocultos, sin audio, la ROM en su sitio, guardados dentro de la carpeta de
+prueba).**
+
+* Compilación; nueve pruebas `fs_`; la imagen inventada cubre ahora el reposo.
+* Decodificador del programa sobre la ROM real frente a la memoria de vídeo del juego
+  en los volcados anteriores de la sonda: caminata **36 de 36** iguales píxel a
+  píxel; reposo igual y en su sitio respecto a la sombra para los cuatro jugadores
+  (12 volcados cada uno).
+* Imágenes grabadas del launcher a 800×600 y 1920×1080, con las nueve poses de
+  caminata y la de reposo: margen mínimo bajo los pies **9 / 28 píxeles**, bajo la
+  sombra **4 / 14**; justo debajo del retrato solo el color de la tarjeta.
+* Compilación limpia, con guion: solo camina el puesto del teclado; se conecta un
+  mando (ese puesto empieza a caminar); el teclado pasa a otro puesto; se quita el
+  teclado; el mando se mueve desde su lista. Cada puesto caminó o reposó como arriba.
+* Desconexión y botón de identificación mantenido, con un gancho temporal en el
+  ejecutor de guiones del launcher (usado también para grabar las imágenes), retirado
+  después; el árbol recompilado coincide con el parche de recomp-ui.
+* Borde y anillo de foco mirados en capturas: temas oscuro y claro a 800×600, oscuro
+  a 1920×1080.
+
+Evidencia: `local/prueba-tarjetas/capturas-visual/` (fuera del repositorio; contiene
+imágenes del juego): antes y después del borde, y un clip en el que P2 pasa de
+reposo a caminata al conectarle su mando (un mando virtual).
+
+**Sin comprobar:** una persona con esta compilación; mandos físicos; la alternativa
+(emblema en la versión local, etiqueta en esta) con la nueva geometría; otras escalas de pantalla; Linux. Sin revisión
+independiente. Visto y no cambiado: una lista abierta deja un hueco vacío sobre su
+primera entrada (las capturas del 30 nov también lo muestran).
+
+### Multijugador local: la pose sigue al selector de jugadores (1 dic 2026)
+
+Corrección del responsable: la pose sigue solo a **Jugadores**. Todo puesto que
+juega camina, aunque su mando esté desconectado o nadie pulse nada; los puestos que
+sobran quedan en reposo y atenuados. El aviso sigue diciendo qué jugador necesita un
+mando o el teclado, y el icono verde sigue mostrando la entrada. Sustituye a las
+poses según dispositivo de la sección anterior; sus demás cambios siguen.
+
+**Comprobado (compilación limpia, con guion, oculto, todos los mandos guardados sin
+conectar, sin puesto de teclado):** compilación; nueve pruebas `fs_`; a 800×600 y
+1920×1080, el selector en 2, 3, 4, 2, 4 y 3: caminaron exactamente las N primeras
+tarjetas, todas al mismo paso, y el resto reposó, también en una captura dos
+fotogramas del launcher después de cada clic. Después, con un mando virtual
+conectado y un botón pulsado: icono verde en P1 y avisos mantenidos en los puestos
+sin dispositivo. Evidencia: `local/prueba-tarjetas/capturas-selector/` (fuera del
+repositorio).
+
+**Sin comprobar:** una persona con esta compilación; mandos físicos; el selector
+manejado con teclas o mando (solo clics); desenchufar un mando (la pose ya no lee los
+dispositivos); otras escalas de pantalla; Linux. Sin revisión independiente.

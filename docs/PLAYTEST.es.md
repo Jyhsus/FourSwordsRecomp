@@ -25,9 +25,10 @@ ya se ha comprobado sin personas, y lo que no, está en
 
 1. Cierra el juego.
 2. Copia `saves\four_swords_usa.sav` a otro sitio, por ejemplo
-   `saves\four_swords_usa.antes-de-la-prueba.sav`.
+   `saves\four_swords_usa.antes-de-la-prueba.sav`. Si existe
+   `saves\four_swords_usa.file4.sav` (la 4.ª partida), cópialo también.
 3. Si quieres, crea en la pantalla de partidas un archivo nuevo solo para la
-   prueba ("New file"). Hay 3 archivos; cada archivo lo juega como mucho una
+   prueba ("New file"; en la alfa de multijugador local: **Multijugador local** → **Partidas**). Hay 4 archivos; cada archivo lo juega como mucho una
    persona y el resto entra como invitado (Guest), que nunca se guarda.
 
 Si algo sale mal con el guardado, vuelve a poner la copia en su sitio con el
@@ -40,27 +41,34 @@ juego cerrado.
 - Pantalla completa: cualquiera de las dos opciones vale; en multijugador
   local siempre se usa la resolución del escritorio. También puedes jugar en
   ventana y cambiar su tamaño.
-- Play → pantalla de partidas → **Multiplayer → Local** (la página se abre
+- En Inicio del launcher, la tarjeta **Local play** (Multijugador local; la página se abre
   con el número de jugadores, los mandos, el teclado, la escala y la vista que
   se iniciaron la última vez, comprobado a mano el 25 nov 2026 con un mando
   como máximo, así que revisa todos los ajustes; los mandos se recuerdan por su
-  puesto en la lista, no por aparato. **Los archivos no se recuerdan:** al abrir la página,
-  el jugador N recibe el N-ésimo archivo en uso y los demás entran como
-  invitados, así que comprueba el archivo de cada jugador):
+  puesto en la lista, no por aparato. **Los archivos no se recuerdan entre ejecuciones:** la
+  primera vez que se abre la página, el jugador N recibe el N-ésimo archivo en uso
+  y los demás entran como invitados, así que comprueba el archivo de cada jugador;
+  hasta que se cierre el launcher o empiece una partida, volver desde
+  **Partidas**, Inicio u otra pestaña los conserva):
   - **Players**: 2, 3 o 4.
-  - Por cada jugador, un archivo o **Guest**, un **mando** y, para uno
+  - Una fila por jugador: un archivo o **Guest**, un **mando** y, para uno
     solo, **Keyboard**.
-  - **Whole-number scale**: desmarcado (la imagen ocupa más pantalla) o
-    marcado (todos los píxeles del mismo tamaño, con bordes más grandes).
-    Elige uno y no lo cambies durante la prueba.
-  - **16:9 view (experimental)**: desmarcado para la primera parte.
+  - **Image** (*Imagen*): *Fit to the window* (*Ajustar a la ventana*; la imagen
+    ocupa más pantalla) o *Whole-number scale* (*Escala entera*; todos los
+    píxeles del mismo tamaño, con bordes más grandes). Elige uno y no lo cambies
+    durante la prueba.
+  - **Aspect ratio**: *3:2 (original)* para la primera parte.
 
 ## 2. Asignar e identificar cada mando
 
 1. Conecta todos los mandos **antes** de abrir la página Local.
-2. En la página Local, que cada persona **mantenga pulsado un botón** de su
-   mando: junto a la fila de ese mando aparece **pressed**. Así se sabe qué
-   entrada de la lista es el mando que cada uno tiene en la mano.
+2. En la página Local, que cada persona **mantenga pulsado el botón que
+   aparece en la columna Identificar** (Back en un mando de Xbox 360, Vista en
+   Xbox One, – en un Switch Pro, SHARE o Crear en PlayStation): se enciende solo
+   la fila de ese mando y dice **pulsado**. No confirma nada, no navega ni cambia
+   de pestaña. En el uso normal, los iconos de la columna **Entrada** se encienden
+   en verde mientras el mando o el teclado de ese jugador envía algo que el juego
+   lee.
 3. Asigna a cada jugador su mando. Elegir el mando de otro jugador
    intercambia los dos, así que un mando nunca queda en dos jugadores.
 4. Un mando conectado que no se asigna a nadie no hace nada durante la
@@ -116,18 +124,22 @@ Terminad una fase entera, con su jefe. Anota qué fase y cuánto se tardó.
 
 ### F. Salir y volver a abrir (guardado)
 1. Para volver al launcher: en la pantalla de enlace (P1–P4), cualquier
-   jugador pulsa **B dos veces**. Cerrar la ventana también termina la
-   sesión y guarda.
-2. Vuelve a abrir el juego. En la pantalla de partidas, comprueba que cada
+   jugador pulsa **B dos veces**. Desde cualquier punto, **Esc** abre el menú
+   de pausa, que detiene a todos los jugadores; en su categoría **Partida**,
+   **Volver al launcher** pide confirmación, con Cancelar seleccionado. Cerrar la
+   ventana también termina la sesión y guarda.
+2. Vuelve a abrir el juego. En la pantalla de partidas (**Multijugador local** → **Partidas**), comprueba que cada
    archivo usado conserva su progreso y que los demás archivos siguen igual.
 
 Es la prueba más importante del guardado: en las pruebas automáticas el
-juego nunca llegó a escribir el guardado, así que esto no se ha visto nunca.
+juego nunca llegó a escribir el guardado. Se vio una vez, en la ejecución del
+propio responsable del 1 dic 2026 con la partida 4 (DESIGN, sección 8.1); repítela
+con otras partidas y con varios jugadores guardando.
 
 ### G. Comparación en 16:9
 Hazlo con **2 o 3 jugadores**: con 4, el 16:9 no llega a la velocidad completa
 en el PC de desarrollo (el juego va a un 93 % y da tirones); con 4, quedaos en
-3:2. Marca **16:9 view (experimental)** y repite A, B y C (y, si da tiempo, E)
+3:2. Pon **Aspect ratio** en *16:9 (experimental)* y repite A, B y C (y, si da tiempo, E)
 con el mismo número de jugadores. Compara con 3:2:
 - cada vista enseña más sala a los lados, sin estirarse;
 - el HUD (corazones, rupias y objeto) se queda en los bordes, también con

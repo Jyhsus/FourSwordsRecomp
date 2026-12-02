@@ -1,7 +1,9 @@
 # Base ROM and BIOS / ROM base y BIOS
 
-This project ships **no ROM and no BIOS**. You need your own dumps.
-Este proyecto **no incluye ROM ni BIOS**. Necesitas tus propios dumps.
+This project ships **no ROM and no Nintendo BIOS**. You need your own ROM dump;
+the default build carries a replacement BIOS (docs/DESIGN.md section 8.2).
+Este proyecto **no incluye ROM ni la BIOS de Nintendo**. Necesitas tu propio
+dump de la ROM; la compilación por defecto lleva una BIOS de sustitución.
 
 | File / Archivo | Expected / Esperado |
 |---|---|
@@ -10,7 +12,7 @@ Este proyecto **no incluye ROM ni BIOS**. Necesitas tus propios dumps.
 | ROM SHA-256 | `f328f8f07d736288a00c80d31cc1630f3aa02aaf20efdcba73d31dae832b5d76` |
 | ROM MD5 | `3287ca66e5cc285a9fe3a922051e84c6` |
 | ROM CRC32 | `8E91CD13` |
-| GBA BIOS SHA-1 | `300c20df6731a33952ded8c436f7f186d25d3492` |
+| GBA BIOS SHA-1 (reference build only / solo compilación de referencia) | `300c20df6731a33952ded8c436f7f186d25d3492` |
 
 The ROM hashes were taken from the maintainer's own dump (header `GBAZELDA` /
 `AZLE01`, revision 0). Cross-checking them against an independent catalog is
