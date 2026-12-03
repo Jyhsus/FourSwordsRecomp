@@ -675,6 +675,47 @@ ejecutable. Excluir el ejecutable antiguo de referencia
 Nintendo, y cualquier compilación con `FSR_FREE_BIOS=OFF`. No hay un script de
 empaquetado, así que nada lo impone.
 
+**Procedencia de las imágenes del launcher y contenido del ejecutable (2 dic 2026;
+comprobación de solo lectura, nada ejecutado; a petición del responsable, para decidir
+cómo distribuir la alfa).** *Imágenes,* recomp-ui en `7c635c6`
+(`coverage-20261018-13-g7c635c6`). Los archivos de `assets/` no están modificados en el
+árbol de trabajo, y las copias del candidato 2 son idénticas byte a byte (SHA-256
+comparado). La `LICENSE` de recomp-ui es MIT, Copyright (c) 2026 Matthew Stanley; su
+`assets/common/img/NOTICE.md` cubre solo `flags.png`.
+
+| Archivo | Fuente de la atribución | Estado |
+|---|---|---|
+| `brand_mark.tga` (496x355) | Añadido en `9458157` (Matthew Stanley, 16 jul 2026), «extraído del launcher_ng de snesrecomp». No se registra autor ni licencia. Se acredita a recomp-ui (MIT) solo porque el repositorio es MIT. | **Sin confirmar:** quién lo hizo y con qué licencia, antes de venir de snesrecomp |
+| `verdict_ok/warn/bad/none.tga` (100x100) | Añadidos en `3a4943d`; el `docs/HANDOFF.md` de recomp-ui dice que las imágenes de PSX se convirtieron de `psxrecomp/runtime/launcher/assets/img`. Otro repositorio, no examinado. Mismo crédito MIT. | **Sin confirmar:** origen y licencia en psxrecomp |
+| `pad_gba.tga` (320x209, RGBA) | Mensaje de `78cac4a`: «la foto transparente del AGB-001 de Wikimedia Commons (Evan-Amos / Vanamo Online Game Museum, dominio público)». La única fuente es ese mensaje; no se miró la página de Commons y el archivo no guarda metadatos. | **Declarado, no verificado.** No evaluado: que muestra un producto de Nintendo (marca, asunto aparte) |
+
+Los créditos de esos commits de recomp-ui nombran a una IA como coautora; no dicen
+quién hizo los píxeles. El texto de créditos del candidato 2 (`ASSETS-ATTRIBUTION.txt`)
+ya dice que el crédito MIT no está confirmado; no se ha cambiado.
+
+*Enlazado en el ejecutable.* `CMakeLists.txt` toma todos los `.c`/`.cpp` de `generated/`
+(36 archivos, unos 429 MB, hechos en local desde la ROM del jugador con `gba_recompile`:
+32 trozos `recompiled_NNN.cpp`, `dispatch_table.cpp`, `symbol_map.cpp`, `recompiled.h` y
+un README) en `fsr_game` y los enlaza en `FourSwordsRecomp.exe`. En el ejecutable del
+candidato 2 (111.331.066 bytes) `.text` ocupa 90.618.000 bytes y `.rdata` 13.975.008: el
+código del cartucho traducido es la mayor parte del archivo. `generated_bios_open/`
+(776 KB) es la BIOS de **sustitución** recompilada, y
+`third_party/cultofgba_bios/bios.bin` (SHA-1 `756f7e25…`) va incrustada como bytes; las
+dos son MIT (Cult of GBA), no de Nintendo. La BIOS original solo se enlaza con
+`FSR_FREE_BIOS=OFF`, que no se distribuye. *No comprobado:* si el código generado lleva
+además datos de la ROM (tablas, constantes) aparte de las instrucciones traducidas: exige
+leer `generated/` o la ROM, y no se hizo. Las imágenes de los jugadores se leen de la ROM
+en ejecución (intención del diseño, ver `THIRD-PARTY.txt`; no se ha vuelto a comprobar).
+
+**Discrepancia, abierta:** la sección 0 y `README.md` dicen que no se incluye ni se
+distribuirá código generado, pero un ejecutable distribuido lo lleva compilado. Las dos
+afirmaciones se mantienen hasta que el responsable decida cómo distribuir (sin decidir;
+aquí no se da opinión legal). Opciones vistas: no distribuir el ejecutable y dar fuente
+más pasos de compilación; distribuirlo tras decidir sobre esos archivos; o un paquete en
+el que el jugador genere el código. Las rutas incrustadas de las dos carpetas de
+compilación en el ejecutable son un punto menor aparte (el multijugador local no las usa,
+2 dic 2026).
+
 **Límites.** El ejecutor en línea sigue exigiendo la imagen original, así que el
 juego en línea (cerrado en la alfa) no funciona en la compilación por defecto, y
 la identidad de compilación de netplay no abarca la BIOS.
