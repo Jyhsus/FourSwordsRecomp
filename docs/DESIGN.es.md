@@ -379,8 +379,13 @@ llegan al campo y el campo se detiene en 6. Cada cambio pasa por `fs_save` y
 se guarda al momento (renombrado atómico). Si aún no hay `.sav`, la primera
 partida parte de `Image::blank()`, creado a partir de la ROM que verificó el
 launcher. El `.sav` es el que usará `run_game()`: `--save-path`; si no, el
-`saves/four_swords_usa.sav` de game.toml junto al `.toml`; si no, el nombre
-de la ROM con `.sav`.
+`saves/four_swords_usa.sav` de game.toml junto al `.toml`; si no (cambiado el 2 dic
+2026) `saves\four_swords_usa.sav` dentro de la carpeta del programa; antes, el nombre
+de la ROM con `.sav` junto a la ROM. Un guardado que una compilación anterior dejara
+junto a la ROM no se lee ni se mueve. La partida 4 es `<guardado>.file4.sav`. La carpeta
+se crea cuando hace falta; si no admite escritura, la página Local muestra la ruta y el
+motivo y desactiva Empezar, y un fallo durante la partida va al título de la ventana y
+al diálogo de progreso sin guardar.
 
 `main()` es un bucle: launcher → pantalla de partidas → `run_game()` con esa
 partida (el mismo camino que `--slot`). Si la sesión termina porque el
@@ -2666,6 +2671,14 @@ defecto 1100×880.
   ya estaba allí mientras Game files decía *no save yet* (leído en el código: esa
   fila recibe la ruta fija por defecto). Con `game.toml` es `saves/` junto a él
   (leído en el código).
+  *Actualización 2 dic 2026:* sin `game.toml` es ahora `saves\` en la carpeta del
+  programa (sección 8.1). Visto en un ZIP candidato extraído, arranque normal sin
+  argumentos: partidas 1 y 4 creadas, la 4 renombrada y reabierta, el `.sav` principal
+  idéntico byte a byte donde debía; un archivo normal llamado `saves` dio "Progress
+  cannot be saved: cannot create the folder <ruta>: Not a directory" con Empezar
+  desactivado (a 800×600 la línea se corta y la página se desplaza; a 1100×760 se ve
+  entera). No visto: un fallo con una sesión en marcha (detalle en título y diálogo),
+  un Windows limpio, un doble clic real.
 
 **Sin comprobar:** el propio diálogo de Windows; ratón o mando usados por una
 persona; un equipo sin MSYS2; una BIOS recordada cuyo archivo ya no está (según el

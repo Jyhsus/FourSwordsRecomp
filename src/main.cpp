@@ -15,6 +15,12 @@
 // (src/fs_local.cpp, section 10); what is chosen on its Local page is kept
 // between runs (src/fs_prefs.h).
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -76,8 +82,22 @@ std::string flag_value(const std::vector<std::string>& args, const char* flag) {
     return value;
 }
 
+// The folder of the running program. A shortcut or a console may start it from
+// another working folder, so the module's own path is asked for.
+std::filesystem::path program_folder(const std::string& argv0) {
+#if defined(_WIN32)
+    wchar_t buffer[32768];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, 32768);
+    if (length > 0 && length < 32768) return std::filesystem::path(buffer).parent_path();
+#endif
+    std::error_code ec;
+    return std::filesystem::absolute(argv0, ec).parent_path();
+}
+
 // The .sav run_game() will use: --save-path, else game.toml's [save] path
-// (kDefaultSave, relative to the .toml), else the ROM's name with .sav.
+// (kDefaultSave, relative to the .toml: the development layout), else the
+// saves folder inside the program's own folder (the portable layout). A .sav
+// beside the ROM is neither read nor written.
 std::filesystem::path save_path_argument(const std::vector<std::string>& args) {
     if (std::string path = flag_value(args, "--save-path"); !path.empty()) return path;
     std::filesystem::path toml = "game.toml";
@@ -92,8 +112,7 @@ std::filesystem::path save_path_argument(const std::vector<std::string>& args) {
         return (std::filesystem::absolute(toml, ec).parent_path() / kDefaultSave)
             .lexically_normal();
     }
-    std::filesystem::path rom = flag_value(args, "--rom");
-    return rom.empty() ? std::filesystem::path(kDefaultSave) : rom.replace_extension(".sav");
+    return fsr::save::portable_save_path(program_folder(args.empty() ? "" : args[0]));
 }
 
 #if defined(GBAGAME_RECOMP_UI)

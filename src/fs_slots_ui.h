@@ -64,6 +64,9 @@ public:
     LocalPlan& local();
     const std::array<save::Slot, save::kFileCount>& slots() const;
     bool broken() const;   // a .sav that cannot be read: local play cannot start
+    // The folder of the files and why nothing can be written there (from
+    // save::can_write_beside), or "": local play cannot start either.
+    const std::string& folder_problem() const;
     // True while that SDL_GameControllerButton of the controller is held.
     bool pad_held(const LocalPad& pad, int button);
 

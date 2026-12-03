@@ -126,6 +126,18 @@ StoreFaults& store_faults();
 // game (--slot). True when there is nothing to do.
 bool recover_on_disk(const std::filesystem::path& save, std::string* error = nullptr);
 
+// Where the program keeps the player's files when no --save-path (and no
+// game.toml, which is the development layout) says otherwise: saves\ inside the
+// program's own folder, so a portable copy carries its saves with it. A .sav
+// beside the ROM is neither read nor changed.
+constexpr const char* kPortableSave = "saves/four_swords_usa.sav";
+std::filesystem::path portable_save_path(const std::filesystem::path& program_folder);
+
+// True if the folder of `path` exists or can be made and a file can be written
+// in it. Otherwise false and *error names the folder and the reason, for the
+// player. Leaves nothing behind but the folder.
+bool can_write_beside(const std::filesystem::path& path, std::string* error = nullptr);
+
 // The 4th file's .sav beside `save`: "name.sav" -> "name.file4.sav".
 std::filesystem::path extra_path(const std::filesystem::path& save);
 // File `file` (0 to kFileCount - 1) of the player whose main .sav is `save`.

@@ -157,6 +157,8 @@ public:
     LocalPlan& local() { return local_; }
     const std::array<save::Slot, save::kFileCount>& slots() const { return slots_; }
     bool broken() const { return books_[0].broken; }   // the cartridge's .sav
+    // Why the files cannot be written where they live (folder and reason), or "".
+    const std::string& folder_problem() const { return folder_problem_; }
     const std::filesystem::path& save_path() const { return paths_.save_path; }
     void reload();
     // Keyboard and pad focus on the first file when the rows are next drawn.
@@ -191,6 +193,9 @@ private:
     std::array<save::Slot, save::kFileCount> slots_{};
     unsigned recovered_ = 0;       // bit N: file N + 1 (save::Image::recovered_files)
     std::string error_;
+    std::string folder_problem_;   // save::can_write_beside, read again with the files
+    // The line that tells the player the folder and the reason, when there is one.
+    void folder_notice() const;
 
     int target_ = -1;              // slot the open popup acts on
     bool creating_ = false;
@@ -219,6 +224,8 @@ void SlotScreenImpl::note_open_list() {
 void SlotScreenImpl::reload() {
     slots_ = {};
     recovered_ = 0;
+    folder_problem_.clear();
+    save::can_write_beside(paths_.save_path, &folder_problem_);
     for (int b = 0; b < 2; ++b) {
         books_[b] = {};
         const std::filesystem::path path =
@@ -239,6 +246,15 @@ void SlotScreenImpl::reload() {
             if (image->recovered_files() & (1u << at.slot)) recovered_ |= 1u << file;
         }
     }
+}
+
+void SlotScreenImpl::folder_notice() const {
+    if (folder_problem_.empty()) return;
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(error_colour(), "%s%s",
+                       tr("Progress cannot be saved: ", "No se puede guardar el progreso: "),
+                       folder_problem_.c_str());
+    ImGui::PopTextWrapPos();
 }
 
 // Files the game would have dropped, until the repair reaches the disk.
@@ -751,6 +767,7 @@ int SlotScreenImpl::draw(const ImFont* title_font) {
     }
     ImGui::EndDisabled();
     ImGui::TextDisabled("%s", where_files_are().c_str());
+    folder_notice();
     recovery_notice();
     if (!error_.empty() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         ImGui::TextColored(error_colour(), "%s", error_.c_str());
@@ -768,6 +785,7 @@ int SlotScreenImpl::draw_embedded(bool can_play) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("%s", where_files_are().c_str());
     ImGui::PopTextWrapPos();
+    folder_notice();
     recovery_notice();
     if (!error_.empty() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         ImGui::TextColored(error_colour(), "%s", error_.c_str());
@@ -806,6 +824,7 @@ bool SlotPanel::pad_held(const LocalPad& pad, int button) {
 LocalPlan& SlotPanel::local() { return impl_->local(); }
 const std::array<save::Slot, save::kFileCount>& SlotPanel::slots() const { return impl_->slots(); }
 bool SlotPanel::broken() const { return impl_->broken(); }
+const std::string& SlotPanel::folder_problem() const { return impl_->folder_problem(); }
 
 int run_slot_screen(SlotScreen& paths) {
     if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {

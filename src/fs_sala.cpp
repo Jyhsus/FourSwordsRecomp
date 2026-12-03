@@ -1323,10 +1323,16 @@ void Launcher::Impl::local_page(LauncherModel* m, const LauncherTheme& th) {
     };
     // A .sav that cannot be read leaves every player a guest, and the session
     // would end with an error; the files page says why.
-    const bool valid = !panel.broken() && valid_local_plan(plan, slots);
+    const bool folder_ok = panel.folder_problem().empty();
+    const bool valid = !panel.broken() && folder_ok && valid_local_plan(plan, slots);
     if (panel.broken()) {
         add(tr("The save file cannot be read, so local play cannot start.",
                "El guardado no se puede leer: el juego local no puede empezar."));
+    }
+    // Progress would be lost from the first minute: say where and why, before.
+    if (!folder_ok) {
+        add(tr("Progress cannot be saved: ", "No se puede guardar el progreso: ") +
+            panel.folder_problem());
     }
     // Measured 19 Nov 2026 (docs/DESIGN.md section 11): four GBAs in 16:9 need
     // about as much time per frame as the GBA gives.

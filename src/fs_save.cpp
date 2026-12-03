@@ -1,6 +1,7 @@
 #include "fs_save.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <fstream>
 #include <system_error>
@@ -394,11 +395,26 @@ bool Image::store(const std::filesystem::path& path, std::string* error) const {
         }
         made = kept;
     }
+    // The folder of a new save (the portable one, saves\ beside the program) is made
+    // when it is first needed.
+    if (path.has_parent_path()) {
+        std::error_code made_ec;
+        std::filesystem::create_directories(path.parent_path(), made_ec);
+        if (made_ec) {
+            undo_copy();
+            set_error(error, "cannot create the folder " +
+                                 std::filesystem::absolute(path.parent_path()).string() + ": " +
+                                 made_ec.message());
+            return false;
+        }
+    }
     const std::vector<std::uint8_t> raw = sav_bytes();
     std::filesystem::path tmp = path;
     tmp += ".tmp";
     {
+        errno = 0;
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        const int open_errno = errno;
         out.write(reinterpret_cast<const char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
         // The data may still sit in the stream's buffer: the failure of a full disk
         // shows at the flush, so close first and judge after.
@@ -408,7 +424,9 @@ bool Image::store(const std::filesystem::path& path, std::string* error) const {
             std::error_code gone;
             std::filesystem::remove(tmp, gone);   // the .sav is untouched either way
             undo_copy();
-            set_error(error, "cannot write " + tmp.string());
+            set_error(error, "cannot write " + std::filesystem::absolute(tmp).string() +
+                                 (open_errno ? ": " + std::generic_category().message(open_errno)
+                                             : std::string()));
             return false;
         }
     }
@@ -425,6 +443,39 @@ bool Image::store(const std::filesystem::path& path, std::string* error) const {
         set_error(error, "cannot replace " + path.string() + ": " + ec.message());
         return false;
     }
+    return true;
+}
+
+std::filesystem::path portable_save_path(const std::filesystem::path& program_folder) {
+    return (program_folder / kPortableSave).lexically_normal();
+}
+
+bool can_write_beside(const std::filesystem::path& path, std::string* error) {
+    std::filesystem::path folder = path.parent_path();
+    if (folder.empty()) folder = ".";
+    std::error_code ec;
+    folder = std::filesystem::absolute(folder, ec);
+    std::filesystem::create_directories(folder, ec);
+    if (ec) {
+        set_error(error, "cannot create the folder " + folder.string() + ": " + ec.message());
+        return false;
+    }
+    const std::filesystem::path probe = folder / ".pedestal-write-test.tmp";
+    errno = 0;
+    std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+    const int open_errno = errno;
+    out << 'x';
+    out.close();
+    if (!out) {
+        std::error_code gone;
+        std::filesystem::remove(probe, gone);
+        set_error(error, "cannot write in the folder " + folder.string() +
+                             (open_errno ? ": " + std::generic_category().message(open_errno)
+                                         : std::string()));
+        return false;
+    }
+    std::error_code gone;
+    std::filesystem::remove(probe, gone);
     return true;
 }
 

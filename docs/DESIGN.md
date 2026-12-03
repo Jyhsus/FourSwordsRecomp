@@ -367,8 +367,12 @@ field and the field stops at 6. Every edit goes through `fs_save` and is
 stored at once (atomic rename). With no `.sav` yet, the first file starts
 from `Image::blank()` built from the ROM the launcher verified. The `.sav` is
 the one `run_game()` will use: `--save-path`, else game.toml's
-`saves/four_swords_usa.sav` next to the `.toml`, else the ROM name with
-`.sav`.
+`saves/four_swords_usa.sav` next to the `.toml`, else (changed 2 Dec 2026)
+`saves\four_swords_usa.sav` inside the program's folder; before, the ROM's name with
+`.sav` beside the ROM. A save left beside the ROM by an earlier build is not read or
+moved. File 4 is `<save>.file4.sav`. The folder is created when first needed; if it
+cannot be written, the Local page shows the path and the reason and disables Start,
+and a failure during play goes to the window title and the unsaved dialog.
 
 `main()` loops: launcher → file screen → `run_game()` with that file (same
 path as `--slot`). When the session ends because the player quit Four Swords
@@ -2484,6 +2488,14 @@ the program only. Default window 1100×880.
   beside the ROM: this clean copy listed two files from a `.sav` already there while
   Game files said *no save yet* (read in the code: that row is given the fixed
   default path). With `game.toml` it is `saves/` beside it (read in the code).
+  *Update 2 Dec 2026:* without `game.toml` it is now `saves\` in the program's folder
+  (see section 8.1). Seen in an extracted candidate ZIP, normal start, no arguments:
+  files 1 and 4 created and file 4 renamed and reopened, main `.sav` byte-identical
+  where it should be; a regular file named `saves` gave "Progress cannot be saved:
+  cannot create the folder <path>: Not a directory" with Start disabled (at 800x600 the
+  line is cut and the page scrolls; at 1100x760 it shows whole). Not seen: a failure
+  while a session is running (title and dialog detail), a clean Windows machine, a real
+  double-click.
 
 **Not checked:** the Windows dialog itself; mouse or controller used by a person; a
 machine without MSYS2; a remembered BIOS whose file is gone (by the code it is

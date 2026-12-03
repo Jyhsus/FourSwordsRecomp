@@ -150,6 +150,7 @@ struct PauseMenu::Impl {
     bool broken = false;   // its drawing could not be set up: it stays closed
     int missing = -1;
     bool save_problem = false;   // progress that could not be written yet
+    std::string save_detail;     // which file and why, for the dialog
     Category category = Category::Game;   // kept between openings in a session
     bool ask_leave = false;               // the confirmation is to open
     bool dialog_shown = false;            // a dialog was on screen last frame
@@ -725,6 +726,10 @@ struct PauseMenu::Impl {
                     "was not saved.",
                     "El juego no pudo escribir el archivo de guardado. Reintenta, o sal y "
                     "pierde lo que no se guardó."));
+            if (!save_detail.empty()) {
+                space(4.0f);
+                line(small, th.warn, save_detail.c_str());
+            }
             space(8.0f);
             const float half =
                 (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
@@ -1024,7 +1029,10 @@ bool PauseMenu::take_leave() {
 }
 
 void PauseMenu::set_missing_player(int player) { impl_->missing = player; }
-void PauseMenu::set_save_problem(bool problem) { impl_->save_problem = problem; }
+void PauseMenu::set_save_problem(bool problem, const std::string& detail) {
+    impl_->save_problem = problem;
+    impl_->save_detail = problem ? detail : std::string();
+}
 
 bool PauseMenu::ask_unsaved() {
     Impl& m = *impl_;

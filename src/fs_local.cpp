@@ -411,6 +411,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
     // holds it, the loop asks again after a quiet moment) and shown once, until
     // every one of them has been read from its GBA, merged and written.
     std::array<bool, kLocalMaxPlayers> save_failed{};
+    std::string save_detail;   // the file and the reason of the latest failure, for the player
     bool read_fault = false;   // test aid (SaveTest): reading a GBA's EEPROM fails
 
     // Merges the files of the GBAs in `ids` into the .sav that holds each.
@@ -438,6 +439,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
                                  error.c_str(), last ? " (progress not saved)" : "");
                     }
                     save_failed[id] = true;
+                    save_detail = error;
                     continue;
                 }
                 const int its_slot = save::place(plan.save_path, plan.file[id]).slot;
@@ -456,6 +458,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
                     again = again || save_failed[id];
                     save_failed[id] = true;
                 }
+                save_detail = error;
                 // The last try is always logged: nobody asks again after it.
                 if (!again || last) {
                     log.line("save: %s%s", error.c_str(), last ? " (progress not saved)" : "");
@@ -744,7 +747,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
                                             [](bool failed) { return failed; });
         if (save_alert != save_alert_shown) {
             save_alert_shown = save_alert;
-            menu.set_save_problem(save_alert);
+            menu.set_save_problem(save_alert, save_detail);
             retitle = true;
         }
         if (retitle) {
@@ -755,6 +758,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
             if (save_alert) {
                 text += std::string(" - ") + ui::tr("Progress could not be saved; trying again",
                                                     "No se pudo guardar el progreso; se reintenta");
+                if (!save_detail.empty()) text += " (" + save_detail + ")";
             }
             window.set_title(text.c_str());
         }

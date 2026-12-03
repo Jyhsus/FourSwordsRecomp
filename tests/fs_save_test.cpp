@@ -87,6 +87,79 @@ void write_file(const std::filesystem::path& path, const std::vector<std::uint8_
 
 // The game refuses a block whose checksum is 0 (DESIGN section 8.1); a new file
 // named "Dos" is one.
+// The portable layout: the files live in saves\ inside the program's folder, which may
+// have spaces in its name. The folder is made when it is first needed, a .sav beside the
+// ROM is left alone, and a folder that cannot take files is reported with its path and the
+// reason. All on a throwaway tree.
+void portable_tests() {
+    using namespace fsr::save;
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "fsr portable test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path program = root / "Pedestal alpha (copy)";
+    const fs::path rom_dir = root / "roms";
+    fs::create_directories(program);
+    fs::create_directories(rom_dir);
+
+    const fs::path save = portable_save_path(program);
+    check(save == (program / "saves" / "four_swords_usa.sav").lexically_normal(),
+          "the default .sav is saves\four_swords_usa.sav in the program's folder");
+    check(extra_path(save) == (program / "saves" / "four_swords_usa.file4.sav").lexically_normal(),
+          "file 4 sits beside it in saves\\");
+
+    // A save beside the ROM, as the earlier candidate left it: never read or changed.
+    const fs::path beside_rom = rom_dir / "zelda.sav";
+    {
+        std::ofstream out(beside_rom, std::ios::binary);
+        out << "a player's save, not ours";
+    }
+    const auto beside_before = read_file(beside_rom);
+
+    std::string why;
+    check(can_write_beside(save, &why) && fs::is_directory(program / "saves"),
+          "a writable place is accepted and its folder made");
+    check(!fs::exists(program / "saves" / ".pedestal-write-test.tmp"),
+          "the check leaves nothing behind");
+
+    fs::remove_all(program / "saves", ec);
+    auto first = Image::load(erased_sav());
+    check(first && first->create(0, "One") && first->store(save) && fs::exists(save),
+          "a first store makes the saves folder and the .sav");
+    const Place fourth_at = place(save, 3);
+    check(fourth_at.extra && fourth_at.path == extra_path(save), "file 4 is its own .sav");
+    auto fourth = Image::load(erased_sav());
+    check(fourth && fourth->create(fourth_at.slot, "Four") && fourth->store(fourth_at.path),
+          "file 4 is saved in the saves folder too");
+    // Close and reopen: nothing is held in memory, everything is read from the disk.
+    const auto reopened = files(save);
+    check(reopened[0].used && reopened[0].name == "One" && reopened[3].used &&
+              reopened[3].name == "Four",
+          "after reopening, files 1 and 4 are there");
+    auto again = Image::load(fourth_at.path);
+    check(again && again->rename(fourth_at.slot, "Vier") && again->store(fourth_at.path) &&
+              files(save)[3].name == "Vier",
+          "file 4 is changed after reopening and the change is kept");
+    check(files(save)[0].name == "One", "changing file 4 leaves file 1 as it was");
+    check(read_file(beside_rom) == beside_before, "the save beside the ROM was never touched");
+
+    // A place that cannot take files: its parent is a file. Folder and reason come back.
+    const fs::path blocker = root / "blocker";
+    {
+        std::ofstream out(blocker, std::ios::binary);
+        out << "x";
+    }
+    const fs::path blocked = blocker / "saves" / "four_swords_usa.sav";
+    std::string error;
+    check(!can_write_beside(blocked, &error) && error.find("blocker") != std::string::npos &&
+              error.find(": ") != std::string::npos,
+          "an unusable folder is reported with its path and the reason");
+    error.clear();
+    check(first && !first->store(blocked, &error) && error.find("blocker") != std::string::npos,
+          "storing there fails and names the folder");
+    fs::remove_all(root, ec);
+}
+
 void zero_checksum_tests() {
     using namespace fsr::save;
     const auto folder = std::filesystem::temp_directory_path() / "fsr_zero_sum";
@@ -467,6 +540,7 @@ int main() {
     std::filesystem::remove(path);
 
     zero_checksum_tests();
+    portable_tests();
 
     const char* rom_path = std::getenv("FSR_TEST_ROM");
     const char* fresh_path = std::getenv("FSR_TEST_FRESH_SAV");

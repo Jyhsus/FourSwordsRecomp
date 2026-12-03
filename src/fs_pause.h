@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
 
 #include "host_window.h"
 
@@ -52,7 +53,9 @@ public:
     // The player whose controller is missing, from 0, or -1.
     void set_missing_player(int player);
     // Progress that could not be written yet: the header says so while it is true.
-    void set_save_problem(bool problem);
+    // `detail` (the file and the reason) is shown in the dialog that asks Retry or
+    // Leave without saving.
+    void set_save_problem(bool problem, const std::string& detail = {});
     // The save cannot be written and the player asked to leave: opens the menu
     // with a dialog, Retry (in focus) or Leave without saving. Every call opens it
     // again if it was answered.
