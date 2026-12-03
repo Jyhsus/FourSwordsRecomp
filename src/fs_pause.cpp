@@ -165,6 +165,15 @@ struct PauseMenu::Impl {
     int want_age = 0;                   // frames it has been asked for
     controls::Device device = controls::Device::Keyboard;
 
+    // The game volume slider. `volume_apply` and `volume_dirty` are what the runner
+    // has not taken yet: the window's volume, and the file's.
+    int volume = 50;
+    bool volume_apply = false;
+    bool volume_dirty = false;
+    bool adjusting = false;   // Enter or A on the slider: left and right change it
+    bool dragging = false;    // the mouse holds it
+    std::string volume_problem;
+
     ImGuiContext* context = nullptr;
     float scale = 0.0f;   // of the fonts and style built last
     ImFont* title = nullptr;
@@ -186,6 +195,8 @@ struct PauseMenu::Impl {
         ask_unsaved = false;
         unsaved_shown = false;
         leave_shown = false;
+        adjusting = false;
+        dragging = false;
         opened_now = true;
         ask("resume");
         device = controls::Device::Keyboard;
@@ -345,7 +356,7 @@ struct PauseMenu::Impl {
 
     // The controls of the page shown, in order.
     std::vector<const char*> page_order() const {
-        if (category == Category::Game) return {"leave"};
+        if (category == Category::Game) return {"volume", "leave"};
         if (display.fullscreen) return {"fullscreen", "fps", "image", "screen"};   // no window size
         return {"fullscreen", "window", "fps", "image", "screen"};
     }
@@ -389,6 +400,11 @@ struct PauseMenu::Impl {
         const bool right =
             dpad(ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight);
         if (!(up || down || left || right) || dialog_shown || focus_prev.empty()) return;
+        // Adjusting the slider: the arrows are its own and move no focus.
+        if (adjusting && focus_prev == "volume") {
+            ImGui::NavMoveRequestCancel();
+            return;
+        }
         if (const char* to = target(focus_prev, up, down, left, right)) {
             if (!script.commands.empty()) {
                 std::fprintf(stderr, "[fsr] pause menu: %s -> %s\n", focus_prev.c_str(), to);
@@ -505,6 +521,112 @@ struct PauseMenu::Impl {
         return left ? -1 : 1;
     }
 
+    void set_volume_to(int pct) {
+        pct = std::clamp(pct, 0, 100);
+        if (pct == volume) return;
+        volume = pct;
+        volume_apply = true;
+        volume_dirty = true;
+    }
+
+    // The game volume: a name on the left, a track and its value on the right.
+    // Mouse: press or drag on the track. Keys and controller: Enter or A on the row
+    // starts adjusting, left and right change it by 5, Enter or A or B or Escape
+    // finish; the arrows then move no focus. Not adjusting, left goes back to the
+    // categories as on every other row.
+    void volume_row() {
+        const float width = ImGui::GetContentRegionAvail().x, height = kRow * scale;
+        ImGui::PushStyleColor(ImGuiCol_Button, vec(th.panel));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec(th.panel_hovered));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, vec(th.panel_hovered));
+        ImGui::PushID("volume");
+        const bool pressed = ImGui::Button("##row", ImVec2(width, height));
+        const bool started = ImGui::IsItemActivated();
+        ImGui::PopID();
+        ImGui::PopStyleColor(3);
+        focused("volume");
+        const bool has_focus = ImGui::IsItemFocused();
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        const float inset = 12.0f * scale;
+
+        char text[16];
+        std::snprintf(text, sizeof(text), "%d%%", volume);
+        const std::string shown =
+            adjusting ? "\xE2\x80\xB9 " + std::string(text) + " \xE2\x80\xBA" : std::string(text);
+        // Room for the widest value, so the track does not move as it changes.
+        const float value_w =
+            strong->CalcTextSizeA(strong->FontSize, FLT_MAX, 0.0f, "\xE2\x80\xB9 100% \xE2\x80\xBA").x;
+        const float shown_w = strong->CalcTextSizeA(strong->FontSize, FLT_MAX, 0.0f, shown.c_str()).x;
+        const float t1 = b.x - inset - value_w - 12.0f * scale;
+        const float t0 = std::max(a.x + width * 0.42f, t1 - 210.0f * scale);
+        const float mid = a.y + height * 0.5f;
+
+        // The mouse: a press that begins on the track (a little taller than drawn)
+        // holds the slider until it is let go; elsewhere on the row it is a plain
+        // click, which starts adjusting.
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        if (started && mouse.x >= t0 - 8.0f * scale && mouse.x <= t1 + 8.0f * scale) {
+            dragging = true;
+            adjusting = false;
+        }
+        const bool held = dragging;   // this press went to the track, whatever follows
+        if (dragging) {
+            if (ImGui::IsMouseDown(0) && t1 > t0) {
+                set_volume_to(static_cast<int>(std::lround((mouse.x - t0) / (t1 - t0) * 100.0f)));
+            } else {
+                dragging = false;
+            }
+        }
+        if (!has_focus && !dragging) adjusting = false;
+
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddText(body, body->FontSize, ImVec2(a.x + inset, mid - body->FontSize * 0.5f),
+                      u32(th.text), tr("Game volume", "Volumen del juego"));
+        const float rail = 6.0f * scale, fill = t0 + (t1 - t0) * volume / 100.0f;
+        draw->AddRectFilled(ImVec2(t0, mid - rail * 0.5f), ImVec2(t1, mid + rail * 0.5f),
+                            u32(th.control), rail * 0.5f);
+        if (volume > 0) {
+            draw->AddRectFilled(ImVec2(t0, mid - rail * 0.5f), ImVec2(fill, mid + rail * 0.5f),
+                                u32(th.accent2), rail * 0.5f);
+        }
+        const float knob = (adjusting || dragging ? 9.0f : 7.0f) * scale;
+        draw->AddCircleFilled(ImVec2(fill, mid), knob, u32(adjusting || dragging ? th.accent : th.text));
+        draw->AddText(strong, strong->FontSize,
+                      ImVec2(b.x - inset - (value_w + shown_w) * 0.5f, mid - strong->FontSize * 0.5f),
+                      u32(adjusting ? th.accent : th.accent2), shown.c_str());
+
+        if (has_focus && !held) {
+            if (pressed) {
+                adjusting = !adjusting;
+            } else if (adjusting) {
+                const bool left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ||
+                                  ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) ||
+                                  ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft);
+                const bool right = ImGui::IsKeyPressed(ImGuiKey_RightArrow) ||
+                                   ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) ||
+                                   ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight);
+                if (left != right) {
+                    ImGui::NavMoveRequestCancel();
+                    set_volume_to(volume + (right ? 5 : -5));
+                    if (!script.commands.empty()) {
+                        std::fprintf(stderr, "[fsr] pause menu: volume %d\n", volume);
+                    }
+                }
+            }
+        }
+        space(2.0f);
+        line(small, th.text_muted,
+             adjusting ? tr("Left and right change it. Enter, A, B or Escape to finish.",
+                            "Izquierda y derecha lo cambian. Enter, A, B o Escape para terminar.")
+                       : tr("The same volume as the launcher; it is kept for next time.",
+                            "El mismo volumen que el launcher; se conserva para la próxima vez."));
+        if (!volume_problem.empty()) {
+            line(small, th.warn,
+                 (std::string(tr("Could not be kept: ", "No se pudo conservar: ")) + volume_problem)
+                     .c_str());
+        }
+    }
+
     void line(ImFont* font, const LngColor& colour, const char* text) {
         ImGui::PushFont(font);
         ImGui::PushStyleColor(ImGuiCol_Text, vec(colour));
@@ -551,6 +673,9 @@ struct PauseMenu::Impl {
 
     void game_page() {
         page_title(tr("Game", "Partida"), nullptr);
+        section(tr("Sound", "Sonido"));
+        volume_row();
+        space(6.0f);
         section(tr("Session", "Sesión"));
         const char* label = to_launcher ? tr("Back to the launcher", "Volver al launcher")
                                         : tr("Quit the game", "Cerrar el juego");
@@ -788,8 +913,16 @@ struct PauseMenu::Impl {
         if (back) {
             // The dialog being opened this frame counts: Escape must not close the menu
             // under it (the unsaved dialog would then never be drawn).
-            if (dialog_shown || ask_unsaved) close_dialog = true;
-            else open = false;
+            if (dialog_shown || ask_unsaved) {
+                close_dialog = true;
+            } else if (adjusting || dragging) {
+                // Finishing the volume: the focus stays on its row, the game stays paused.
+                adjusting = false;
+                dragging = false;
+                ask("volume");
+            } else {
+                open = false;
+            }
         }
         escaped = false;
 
@@ -856,7 +989,9 @@ struct PauseMenu::Impl {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         // Not under the unsaved-progress dialog: Escape does nothing there.
         if (!unsaved_shown) controls::draw_hints(th, small, device, ImVec2(origin.x + width - pad, at.y + row * 0.5f),
-                             dialog_shown ? tr("Cancel", "Cancelar") : tr("Resume", "Reanudar"),
+                             dialog_shown ? tr("Cancel", "Cancelar")
+                             : adjusting  ? tr("Done", "Listo")
+                                          : tr("Resume", "Reanudar"),
                              !dialog_shown, tr("Categories", "Categorías"));
         ImGui::Dummy(ImVec2(0.0f, row));
 
@@ -1021,6 +1156,28 @@ gbarecomp::HostUiHooks PauseMenu::hooks() {
 bool PauseMenu::open() const { return impl_->open; }
 const PauseMenu::Display& PauseMenu::display() const { return impl_->display; }
 void PauseMenu::set_display(const Display& display) { impl_->display = display; }
+
+int PauseMenu::volume() const { return impl_->volume; }
+void PauseMenu::set_volume(int pct) { impl_->volume = std::clamp(pct, 0, 100); }
+
+bool PauseMenu::take_volume(int* pct) {
+    Impl& m = *impl_;
+    if (!m.volume_apply) return false;
+    m.volume_apply = false;
+    if (pct) *pct = m.volume;
+    return true;
+}
+
+bool PauseMenu::take_volume_store(int* pct, bool force) {
+    Impl& m = *impl_;
+    if (!m.volume_dirty) return false;
+    if (!force && m.open && (m.adjusting || m.dragging)) return false;
+    m.volume_dirty = false;
+    if (pct) *pct = m.volume;
+    return true;
+}
+
+void PauseMenu::set_volume_problem(const std::string& detail) { impl_->volume_problem = detail; }
 
 bool PauseMenu::take_leave() {
     const bool leave = impl_->leave;

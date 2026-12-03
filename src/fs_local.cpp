@@ -26,6 +26,7 @@
 
 #include "fs_bios.h"
 #include "fs_boot.h"
+#include "fs_volume.h"
 #include "fsr_revision.h"
 #include "fs_layout.h"
 #include "fs_pads.h"
@@ -547,6 +548,21 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
     shown.fps = boot.show_fps;
     PauseMenu menu(boot.config_directory, plan.from_launcher, shown);
     window.set_host_ui(menu.hooks());
+    menu.set_volume(window.volume());
+    // The game volume slider is the launcher's volume (config.ini): kept once the
+    // player has let go of it, and when the session ends.
+    const auto keep_volume = [&](bool force) {
+        int pct = 0;
+        if (!menu.take_volume_store(&pct, force)) return;
+        std::string error;
+        if (fsr::volume::store(boot.config_directory, pct, &error)) {
+            log.line("volume %d kept in config.ini", pct);
+            menu.set_volume_problem({});
+        } else {
+            log.line("volume %d not kept: %s", pct, error.c_str());
+            menu.set_volume_problem(error);
+        }
+    };
     bool menu_was_open = false, save_alert_shown = false;
     std::array<ReleaseGate, kLocalMaxPlayers> gates;
     const auto script = scripted_inputs(players);
@@ -709,6 +725,10 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
             log.line("pause menu: fps readout %d", wanted.fps ? 1 : 0);
         }
         shown = wanted;
+        if (int pct = 0; menu.take_volume(&pct)) {
+            window.set_volume(pct);
+            log.line("pause menu: volume %d", window.volume());
+        }
         if (events.toggle_pause) {
             paused = !paused;
             waiting_for_pad = false;
@@ -723,11 +743,14 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         if (events.toggle_fps) window.set_fps_readout(!window.fps_readout());
         // While closed, the menu follows what the hotkeys change.
         if (!menu.open()) {
+            menu.set_volume(window.volume());
             shown.fullscreen = window.fullscreen() != 0;
             shown.window_scale = window.window_scale();
             shown.fps = window.fps_readout();
             menu.set_display(shown);
         }
+
+        keep_volume(false);
 
         // A player whose controller dropped out waits with the game paused
         // until it is back; the pause key overrides that either way.
@@ -958,6 +981,7 @@ int run_session(const gbarecomp::GbaNetplayLaunch& launch, const gbarecomp::GbaN
         pacer.wait_for_next_frame();
     }
 
+    keep_volume(true);
     merge(unsaved_players(), true);
     save::store_faults().close = false;   // the test aid's, whatever frame the loop ended on
     report("whole session", all_timing);

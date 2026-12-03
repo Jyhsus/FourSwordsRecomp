@@ -49,6 +49,7 @@
 #include "fs_sala.h"
 #include "fs_slots_ui.h"
 #include "fs_ui_prefs.h"
+#include "fs_volume.h"
 #endif
 
 namespace {
@@ -338,6 +339,14 @@ int main(int argc, char** argv) {
         std::filesystem::absolute(argv[0], path_error).parent_path() / fsr::prefs::kFileName;
     fsr::LocalPlan last_local;
     if (from_launcher) fsr::prefs::load(prefs_file, last_local);
+    // The game volume (config.ini, shared with the pause menu): a new installation
+    // starts at 50%, not at full volume; a stored one, 0% included, is left alone.
+    if (from_launcher) {
+        std::string volume_error;
+        if (!fsr::volume::seed_default(prefs_file.parent_path(), &volume_error) && !volume_error.empty()) {
+            std::fprintf(stderr, "[fsr] default volume not written: %s\n", volume_error.c_str());
+        }
+    }
     fsr::prefs::apply_flags(local_flags, last_local);
     // The launcher's theme and language (fs_ui_prefs.h), next to the program.
     const std::filesystem::path ui_file =

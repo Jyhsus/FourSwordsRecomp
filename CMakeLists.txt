@@ -244,7 +244,7 @@ if(GBAGAME_RECOMP_UI)
     # The file screen (section 8.1) and the launcher's Sala pages (section 12)
     # use the launcher's SDL2 + ImGui build.
     add_library(game_launcher_ui STATIC src/game_launcher_boot.cpp src/fs_slots_ui.cpp
-        src/fs_sala.cpp src/fs_controls.cpp src/fs_motion.cpp src/fs_ui_prefs.cpp
+        src/fs_sala.cpp src/fs_controls.cpp src/fs_motion.cpp src/fs_ui_prefs.cpp src/fs_volume.cpp
         src/fs_link_sprites.cpp src/fs_link_portraits.cpp src/fs_activity.cpp)
     target_include_directories(game_launcher_ui PRIVATE
         "${GBARECOMP_ROOT}/src/runtime" "${GBARECOMP_ROOT}/src/gba" src)
@@ -280,6 +280,10 @@ if(BUILD_TESTING)
     add_executable(fs_prefs_test tests/fs_prefs_test.cpp src/fs_prefs.cpp)
     target_include_directories(fs_prefs_test PRIVATE src)
     add_test(NAME fs_prefs COMMAND fs_prefs_test)
+    # The game volume shared with the pause menu: ctest --test-dir build -R fs_volume
+    add_executable(fs_volume_test tests/fs_volume_test.cpp src/fs_volume.cpp)
+    target_include_directories(fs_volume_test PRIVATE src)
+    add_test(NAME fs_volume COMMAND fs_volume_test)
     # Launcher theme and language file: ctest --test-dir build -R fs_ui_prefs
     add_executable(fs_ui_prefs_test tests/fs_ui_prefs_test.cpp src/fs_ui_prefs.cpp)
     target_include_directories(fs_ui_prefs_test PRIVATE src)

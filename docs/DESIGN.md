@@ -2437,6 +2437,60 @@ display scales; a controller lost with the menu open; fullscreen from the menu o
 real display (the headless display is 1024×768); how it looks to the maintainer. No
 independent review.
 
+### Local play: game volume in the pause menu (2 Dec 2026)
+
+*Why.* The maintainer reported (second-hand, from a friend's computer) that candidate 2
+started with the sound very loud and the match had to be left to lower it. The launcher
+started at 100% and the pause menu had no volume.
+
+*What.* Pause → Game has a *Game volume* slider (Spanish: *Volumen del juego*), 0–100%
+with the value shown, above *Back to the launcher*, under a *Sound* heading.
+It is the launcher's own volume: `config.ini` `[Launcher] volume`, the key the engine's
+launcher seam reads and writes (`src/fs_volume.{h,cpp}`; every other line of the file is
+kept as it is). The slider applies to the window at once (`HostWindow::set_volume`, a gain
+on the pushed samples), so what is heard after Resume is the new level; it is kept in
+`config.ini` once the player lets go of it (not at every step of a held key or a drag) and
+when the session ends; the launcher loads that file whenever it opens, so it shows the same
+percentage on return and after restarting the program. A write that fails is logged and
+shown under the slider; the volume still applies for the session.
+
+*Default.* A new installation, with no `volume` in `config.ini`, is given 50% before the
+launcher opens (`fsr::volume::seed_default`, in `main()`, launcher starts only). A stored
+volume is always respected, 0% and 100% included, so an installation that already saved 100
+(every candidate-2 user who started a game from the launcher) keeps it. The engine's own
+default (100) is unchanged; it still applies to `--local` runs without the launcher, which
+start from `--volume`.
+
+*Controls.* Mouse: a press or drag that begins on the track sets the value; a click
+elsewhere on the row starts adjusting. Keyboard and pad: focus the row, Enter or A starts
+adjusting (the value shows ‹ n% ›), Left and Right change it by 5, and the arrows move no
+focus meanwhile. Enter, A, B or Escape finish adjusting and leave the focus on the row, the
+menu open and the game paused; a further Escape or B resumes, as before. Not adjusting, Left
+goes back to the categories as on every other row. The volume hotkeys keep changing the
+window's volume during play (the menu follows them while closed) but are not stored.
+
+*Seen* (2 Dec 2026; a build of the committed tree plus this change, a copy of the candidate
+2 folder with saves 1 and 4, ROM read in place, audio written by SDL's disk driver, the
+pause menu driven by `FSR_PAUSE_SCRIPT`; the scene is the lobby's, frame ~900, not a stage):
+- A folder with no `config.ini`: it wrote `volume = 50`; Settings showed 50%.
+- Menu opened at frame 902, 50→20 by keys (45, 40 … 20 logged), kept, resumed: *pause menu
+  closed* at frame 902. Against the same session with no change, the changed run's audio
+  after the pause measured **0.400** of the control's RMS (20/50; before the pause 0.999).
+- Leaving by *Back to the launcher*: `config.ini` `volume = 20`, and the launcher, back in
+  the same process, showed 20%.
+- Escape while adjusting: menu still open, focus ring on the row; Left then went to the
+  categories without changing the volume. The same with a pad's B and D-pad (Dear ImGui key
+  events set by the test aid, not SDL pad events). A click on the track set 70.
+- To 0% and out; a new process with 0% stored: the session's audio peak was 0 (50%:
+  about 9,800), and the launcher showed 0%. Spanish labels seen.
+- Tests: `fs_volume` (text and file cases, the default, stored values left alone, a failed
+  write); ctest `fs_` 9 of 9 in the clean clone, 10 of 10 in the working tree (with `fs_iris`).
+
+**Not checked:** anything heard through speakers or by a person; a real controller; a mouse
+drag (only a press and release); a stage instead of the lobby scene; a read-only program
+folder (only the unit test's failed write); `--local` without the launcher; three and four
+players, 16:9 and other window sizes with the new row; independent review.
+
 ### First start and game files, walked through (30 Nov 2026)
 
 Maintainer's request: see what a player meets on a clean copy before the flow is

@@ -2617,6 +2617,66 @@ un mando con el menú abierto; pantalla completa desde el menú en una pantalla 
 (la pantalla sin ventana visible es de 1024×768); cómo lo ve el responsable. Sin
 revisión independiente.
 
+### Juego local: volumen del juego en el menú de pausa (2 dic 2026)
+
+*Por qué.* El responsable comunicó (de segunda mano, desde el ordenador de un amigo) que
+el candidato 2 arrancó con el sonido muy alto y hubo que salir de la partida para bajarlo.
+El launcher arrancaba al 100 % y el menú de pausa no tenía volumen.
+
+*Qué.* Pausa → Partida tiene un deslizador *Volumen del juego* (inglés: *Game volume*), de
+0 a 100 % con el valor visible, encima de *Volver al launcher*, bajo un título *Sonido*.
+Es el volumen del propio launcher: `config.ini` `[Launcher] volume`, la clave que lee y
+escribe el seam del launcher del motor (`src/fs_volume.{h,cpp}`; el resto de líneas del
+archivo se conserva tal cual). El deslizador se aplica a la ventana al momento
+(`HostWindow::set_volume`, una ganancia sobre las muestras que se envían), así que lo que se
+oye tras Reanudar es el nivel nuevo; se guarda en `config.ini` cuando el jugador lo suelta
+(no en cada paso de una tecla mantenida ni de un arrastre) y al terminar la sesión; el
+launcher carga ese archivo cada vez que se abre, así que muestra el mismo porcentaje al
+volver y tras reiniciar el programa. Una escritura que falla se registra y se muestra bajo
+el deslizador; el volumen se aplica igualmente en la sesión.
+
+*Valor por defecto.* A una instalación nueva, sin `volume` en `config.ini`, se le da 50 %
+antes de abrir el launcher (`fsr::volume::seed_default`, en `main()`, solo cuando arranca el
+launcher). Un volumen guardado se respeta siempre, 0 % y 100 % incluidos, así que una
+instalación que ya guardó 100 (todo el que usó el candidato 2 y empezó una partida desde el
+launcher) lo conserva. El valor por defecto del motor (100) no cambia; sigue aplicándose a
+`--local` sin launcher, que arranca con `--volume`.
+
+*Controles.* Ratón: una pulsación o arrastre que empieza en la barra fija el valor; un clic
+en otra parte de la fila empieza a ajustar. Teclado y mando: enfocar la fila, Intro o A
+empieza a ajustar (el valor se muestra ‹ n % ›), Izquierda y Derecha lo cambian de 5 en 5 y
+las flechas no mueven el foco mientras tanto. Intro, A, B o Escape terminan de ajustar y
+dejan el foco en la fila, el menú abierto y el juego en pausa; otro Escape o B reanuda,
+como antes. Sin ajustar, Izquierda vuelve a las categorías como en cualquier otra fila. Las
+teclas rápidas de volumen siguen cambiando el de la ventana durante el juego (el menú las
+sigue mientras está cerrado) pero no se guardan.
+
+*Visto* (2 dic 2026; una compilación del árbol confirmado más este cambio, una copia de la
+carpeta del candidato 2 con las partidas 1 y 4, la ROM leída en su sitio, el audio escrito
+por el controlador de disco de SDL, el menú de pausa guiado con `FSR_PAUSE_SCRIPT`; la
+escena es la del lobby, fotograma ~900, no una fase):
+- Una carpeta sin `config.ini`: escribió `volume = 50`; Ajustes mostró 50 %.
+- Menú abierto en el fotograma 902, de 50 a 20 con teclas (45, 40 … 20 en el registro),
+  guardado, reanudado: *pause menu closed* en el fotograma 902. Frente a la misma sesión sin cambio, el audio de la ejecución
+  cambiada tras la pausa midió **0,400** del RMS del control (20/50; antes de la pausa 0,999).
+- Salir con *Volver al launcher*: `config.ini` `volume = 20`, y el launcher, de vuelta en
+  el mismo proceso, mostró 20 %.
+- Escape al ajustar: el menú sigue abierto, con el anillo de foco en la fila; Izquierda fue
+  entonces a las categorías sin cambiar el volumen. Igual con la B y la cruceta de un mando
+  (eventos de tecla de Dear ImGui puestos por la ayuda de prueba, no eventos de mando de
+  SDL). Un clic en la barra puso 70.
+- Hasta 0 % y salir; un proceso nuevo con 0 % guardado: el pico del audio de la sesión fue
+  0 (con 50 %: unos 9.800), y el launcher mostró 0 %. Etiquetas en español vistas.
+- Pruebas: `fs_volume` (casos de texto y de archivo, el valor por defecto, volúmenes
+  guardados que se dejan, una escritura fallida); ctest `fs_` 9 de 9 en la copia limpia,
+  10 de 10 en el árbol de trabajo (con `fs_iris`).
+
+**No comprobado:** nada oído por altavoces ni por una persona; un mando real; un arrastre
+del ratón (solo pulsar y soltar); una fase en vez de la escena del lobby; una carpeta del
+programa de solo lectura (solo la escritura fallida de la prueba unitaria); `--local` sin
+launcher; tres y cuatro jugadores, 16:9 y otros tamaños de ventana con la fila nueva;
+revisión independiente.
+
 ### Primer arranque y archivos del juego, recorridos (30 nov 2026)
 
 Petición del responsable: ver qué encuentra un jugador en una copia limpia antes
