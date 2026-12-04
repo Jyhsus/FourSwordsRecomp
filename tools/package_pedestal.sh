@@ -113,8 +113,12 @@ done
 for d in $DLLS; do cp "$M/bin/$d" "$TOOLS/bin/"; done
 
 # ---- 4. what the linking needs: previo/enlace.txt, Pedestal.exe ----
+# -mwindows (GUI subsystem) is in LIBS on purpose: a console-subsystem program opens a console window when it is
+# double-clicked, and the game linked on the player's PC from the same line would open another one at the hand-off.
+# Sala is then the only window. Messages written to stdout/stderr are only seen when the output is redirected
+# (the logs next to the program, preparar.log and fsr_local_last.log, are not affected).
 L=previo/lib/
-LIBS="-Wl,--start-group ${L}libgbarecomp_runtime.a ${L}libgbarecomp_debug.a ${L}libgbarecomp_gba.a ${L}libgbarecomp_armv4t.a -Wl,--end-group ${L}libgbarecomp_netplay.a ${L}libgame_launcher_ui.a ${L}libgbarecomp_netplay.a ${L}libgbarecomp_runtime.a ${L}libgbarecomp_debug.a ${L}libgbarecomp_recompile_core.a ${L}libgbarecomp_heal_gate.a ${L}libgbarecomp_gba.a ${L}libgbarecomp_armv4t.a ${L}libSDL2.dll.a -lcomdlg32 -luser32 -lwinmm ${L}libretcomm_rbengine.a -lopengl32 -ld2d1 -ldwrite -lwindowscodecs -lole32 -lopengl32 -ld2d1 -ldwrite -lwindowscodecs -lole32 ${L}librecomp_launcher_netplay.a ${L}librecomp_net.a -lws2_32 -liphlpapi -lbcrypt -lshell32 ${L}libSDL2.dll.a -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32"
+LIBS="-mwindows -Wl,--start-group ${L}libgbarecomp_runtime.a ${L}libgbarecomp_debug.a ${L}libgbarecomp_gba.a ${L}libgbarecomp_armv4t.a -Wl,--end-group ${L}libgbarecomp_netplay.a ${L}libgame_launcher_ui.a ${L}libgbarecomp_netplay.a ${L}libgbarecomp_runtime.a ${L}libgbarecomp_debug.a ${L}libgbarecomp_recompile_core.a ${L}libgbarecomp_heal_gate.a ${L}libgbarecomp_gba.a ${L}libgbarecomp_armv4t.a ${L}libSDL2.dll.a -lcomdlg32 -luser32 -lwinmm ${L}libretcomm_rbengine.a -lopengl32 -ld2d1 -ldwrite -lwindowscodecs -lole32 -lopengl32 -ld2d1 -ldwrite -lwindowscodecs -lole32 ${L}librecomp_launcher_netplay.a ${L}librecomp_net.a -lws2_32 -liphlpapi -lbcrypt -lshell32 ${L}libSDL2.dll.a -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32"
 HEAD="fs_boot fs_save fs_wide fs_bios"
 TAIL="main fs_sysinfo fs_local fs_pads fs_prefs fs_pause fs_full_build manifest"
 printf 'head=%s\ntail=%s\nlibs=%s\n' "$HEAD" "$TAIL" "$LIBS" > "$D/previo/enlace.txt"

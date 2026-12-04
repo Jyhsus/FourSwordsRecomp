@@ -2921,6 +2921,13 @@ the compiler needs, and nothing derived from the ROM enters the ZIP). The GCC/bi
 unchanged from the MSYS2 packages; their licence texts are in `licenses/tools-msys2/`; **those licence texts
 and the redistribution terms were not reviewed by a lawyer or re-checked** (see PROGRESS).
 
+No console window (3 Dec 2026): `Pedestal.exe` and the game linked on the player's PC use the GUI subsystem
+(`-mwindows` in `LIBS` of `tools/package_pedestal.sh`, hence also in `previo/enlace.txt`); the tools already ran with
+`CREATE_NO_WINDOW`, and the hand-off starts a GUI program. Cause found in the previous package: a console-subsystem
+`Pedestal.exe` opened a console window at double click (`conhost.exe` and a console window under it). Consequence: what
+the programs print to stdout/stderr is seen only if the output is redirected; `preparar.log`, `fsr_local_last.log` and
+Sala's own pages are not affected. The development build (CMake) keeps its console.
+
 Verified 3 Dec 2026: see `PROGRESS.md` (same date), which lists what was and was not checked. Open: a person at the native dialog, a clean Windows,
 slow PCs, disk-full and read-only folders. Authority: this is a prototype, not
 published; the ZIP and its test folders live in `local/limpia/protoB/` (not in the repository).

@@ -3128,6 +3128,13 @@ compilador, y nada derivado de la ROM entra en el ZIP). Las piezas de GCC/binuti
 paquetes de MSYS2; sus textos de licencia están en `licenses/tools-msys2/`; **esos textos y las condiciones de
 redistribución no los ha revisado un abogado ni se han vuelto a comprobar** (véase PROGRESS).
 
+Sin ventana de consola (3 dic 2026): `Pedestal.exe` y el juego enlazado en el PC del jugador usan el subsistema gráfico
+(`-mwindows` en `LIBS` de `tools/package_pedestal.sh`, y por tanto en `previo/enlace.txt`); las herramientas ya corrían con
+`CREATE_NO_WINDOW` y el relevo arranca un programa gráfico. Causa hallada en el paquete anterior: un `Pedestal.exe` de
+subsistema de consola abría una ventana de consola al hacer doble clic (`conhost.exe` y una ventana de consola bajo él).
+Consecuencia: lo que los programas escriben en stdout/stderr solo se ve si se redirige la salida; `preparar.log`,
+`fsr_local_last.log` y las páginas de Sala no se ven afectados. La compilación de desarrollo (CMake) conserva su consola.
+
 Comprobado el 3 dic 2026: véase `PROGRESS.md` (misma fecha), que lista lo comprobado y lo no comprobado. Abierto: una persona ante el diálogo nativo, un
 Windows limpio, PC lentos, disco lleno y carpetas de solo lectura. Estado: prototipo sin
 publicar; el ZIP y sus carpetas de prueba están en `local/limpia/protoB/` (fuera del repositorio).
