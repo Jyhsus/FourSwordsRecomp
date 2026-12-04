@@ -58,7 +58,12 @@ recorded in [docs/DESIGN.md](docs/DESIGN.md) section 8.2.
 
 **No ROM, Nintendo BIOS, generated code or game assets are included or will ever be
 distributed.** The generated C++ is derived from the ROM, so it is produced on
-your machine and is git-ignored.
+your machine and is git-ignored. In the Windows download of the alpha ("option B", Pedestal)
+the game itself is not in the ZIP: it is made on your PC, from your own ROM, after you choose
+that file (checked 3 Dec 2026: no ROM bytes found in the ZIP, no generated code or game
+executable in it; [docs/DESIGN.md](docs/DESIGN.md), end of the document). The ZIP does carry
+free tools from MSYS2 (GCC, binutils, MinGW-w64 and their libraries): their licences,
+exact packages and where to get the source are in `licenses/` and `SOURCE-OFFER.txt`.
 
 ## Building (Windows)
 

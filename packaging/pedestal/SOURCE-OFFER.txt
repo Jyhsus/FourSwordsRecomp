@@ -1,0 +1,57 @@
+SOURCE CODE OF THE TOOLS IN THIS DOWNLOAD / CODIGO FUENTE DE LAS HERRAMIENTAS DE ESTA DESCARGA
+===========================================================================================
+
+ENGLISH
+-------
+The folder herramientas\ and the DLLs next to Pedestal.exe (SDL2.dll, libgcc_s_seh-1.dll, libstdc++-6.dll,
+libwinpthread-1.dll) are unmodified builds from MSYS2's MinGW-w64 packages. licenses\TOOLS-PACKAGES.txt lists, for
+each file, the exact package, its version, its licence as MSYS2 records it, and pacman's check that the file is the
+package's own ("0 altered files"). Some of these programs are free software under the GNU GPL or LGPL (GCC and its
+runtime, GNU binutils, GMP, MPFR, MPC, libiconv, gettext's runtime). You are entitled to their source code and to the
+recipes used to build them.
+
+Where the source is:
+ 1. In the same release as this ZIP, in the file Pedestal-fuentes-win64.zip ("sources archive"). It holds one MSYS2
+    source package (.src.tar.zst, with its .sig signature) for each of the 16 source packages behind the 19 binary
+    packages, SHA256SUMS.txt, SIGNATURES.txt and SOURCES-README.txt (which package builds which binary). Each MSYS2
+    source package contains the PKGBUILD (the build recipe), every patch MSYS2 applies and the upstream source
+    (the upstream tarball, or for MinGW-w64 a full copy of its git repository at the commit the recipe names).
+ 2. From MSYS2 itself, at https://repo.msys2.org/mingw/sources/ , under the same file names
+    (for example mingw-w64-gcc-16.2.0-4.src.tar.zst).
+
+What this project changed: nothing in those packages. The programs are the binaries MSYS2 built; the folder was only
+trimmed (files the build of the game does not need were left out). The project's own programs are Pedestal.exe,
+FourSwordsRecomp.exe (made on your PC) and herramientas\gba_recompile.exe, under the PolyForm Noncommercial 1.0.0
+licence (licenses\FourSwordsRecomp-... and gbarecomp-...); their source is in the project's repository,
+https://github.com/Jyhsus/FourSwordsRecomp . Questions about the source: open an issue there.
+
+Licence texts: licenses\tools-msys2\ holds the texts MSYS2 ships for the packages named above; licenses\tools-extra\
+holds the texts for GMP, MPFR, MPC, ISL (which MSYS2 does not ship) and a note on default-manifest.o.
+
+ESPANOL
+-------
+La carpeta herramientas\ y las DLL junto a Pedestal.exe (SDL2.dll, libgcc_s_seh-1.dll, libstdc++-6.dll,
+libwinpthread-1.dll) son compilaciones sin modificar de los paquetes MinGW-w64 de MSYS2. licenses\TOOLS-PACKAGES.txt
+indica, para cada archivo, el paquete exacto, su version, su licencia segun la registra MSYS2 y la comprobacion de
+pacman de que el archivo es el del paquete («0 altered files»). Algunos de estos programas son software libre bajo la
+GNU GPL o LGPL (GCC y su runtime, GNU binutils, GMP, MPFR, MPC, libiconv, el runtime de gettext). Tienes derecho a su
+codigo fuente y a las recetas con que se compilaron.
+
+Donde esta el codigo fuente:
+ 1. En la misma release que este ZIP, en el archivo Pedestal-fuentes-win64.zip («archivo de fuentes»). Contiene, por
+    cada uno de los 16 paquetes fuente que hay detras de los 19 paquetes binarios, un paquete fuente de MSYS2
+    (.src.tar.zst, con su firma .sig), SHA256SUMS.txt, SIGNATURES.txt y SOURCES-README.txt (que paquete construye que
+    binario). Cada paquete fuente de MSYS2 contiene el PKGBUILD (la receta de compilacion), cada parche que MSYS2
+    aplica y el codigo original (el tarball original o, para MinGW-w64, una copia completa de su repositorio git en el
+    commit que nombra la receta).
+ 2. En el propio MSYS2, en https://repo.msys2.org/mingw/sources/ , con los mismos nombres de archivo
+    (por ejemplo mingw-w64-gcc-16.2.0-4.src.tar.zst).
+
+Que cambio este proyecto: nada en esos paquetes. Los programas son los binarios que compilo MSYS2; la carpeta solo se
+recorto (se omitieron los archivos que la compilacion del juego no necesita). Los programas propios del proyecto son
+Pedestal.exe, FourSwordsRecomp.exe (se crea en tu PC) y herramientas\gba_recompile.exe, con la licencia PolyForm
+Noncommercial 1.0.0 (licenses\FourSwordsRecomp-... y gbarecomp-...); su codigo fuente esta en el repositorio del
+proyecto, https://github.com/Jyhsus/FourSwordsRecomp . Preguntas sobre el codigo: abre un issue alli.
+
+Textos de licencia: licenses\tools-msys2\ tiene los textos que MSYS2 incluye para los paquetes citados;
+licenses\tools-extra\ tiene los de GMP, MPFR, MPC e ISL (que MSYS2 no incluye) y una nota sobre default-manifest.o.

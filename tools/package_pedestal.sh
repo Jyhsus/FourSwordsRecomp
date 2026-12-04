@@ -143,6 +143,12 @@ rm -f previo/obj/fs_launcher_only.obj
 # ---- 5. the program's own files, licences, documents, texts ----
 for d in SDL2 libgcc_s_seh-1 libstdc++-6 libwinpthread-1; do cp "$M/bin/$d.dll" "$D/"; done
 cp -r "$BUILD/assets" "$D/assets"
+# Six images are not used by any page of the launcher (tested: pixel-identical pages with and without them) and
+# their provenance is not settled; they stay out of the package (docs/DESIGN.md, option B).
+for t in brand_mark pad_gba verdict_ok verdict_warn verdict_bad verdict_none; do
+    f=$(find "$D/assets" -type f -name "$t.tga" | head -1)
+    [ -n "$f" ] && rm -f "$f"
+done
 LIC=$D/licenses
 P=$HERE/packaging/pedestal
 cp "$HERE/LICENSE" "$LIC/FourSwordsRecomp-PolyForm-Noncommercial-1.0.0.txt"
@@ -167,7 +173,14 @@ cp "$HERE/recomp-ui/assets/common/fonts/NOTICE.md" "$LIC/upstream-fonts-NOTICE.m
 cp "$HERE/recomp-ui/assets/common/img/NOTICE.md" "$LIC/upstream-images-NOTICE.md"
 cp "$P/ASSETS-ATTRIBUTION.txt" "$P/THIRD-PARTY.txt" "$LIC/"
 # the licences of the MSYS2 packages the tools come from (GCC, binutils, ninja, MinGW-w64, GMP, ...)
-cp -r "$M/share/licenses" "$LIC/tools-msys2"
+# Only the packages that ship (licenses/TOOLS-PACKAGES.txt lists them); never the whole MSYS2 folder.
+mkdir -p "$LIC/tools-msys2"
+for l in SDL2 binutils crt gcc gettext-runtime headers libgcc libiconv libstdc++ libwinpthread ninja winpthreads zlib zstd; do
+    [ -d "$M/share/licenses/$l" ] && cp -r "$M/share/licenses/$l" "$LIC/tools-msys2/$l"
+done
+cp -r "$P/licenses/tools-extra" "$LIC/tools-extra"
+cp "$P/SOURCE-OFFER.txt" "$D/"
+bash "$HERE/tools/msys2_inventory.sh" "$D" "$LIC/TOOLS-PACKAGES.txt" "$OUT/sources-list.txt"
 for f in README.md README.es.md baserom.md; do cp "$HERE/$f" "$D/docs/"; done
 cp "$HERE/docs/PLAYTEST.md" "$HERE/docs/PLAYTEST.es.md" "$D/docs/"
 cp "$P/READ-ME-FIRST.txt" "$P/LEEME-PRIMERO.txt" "$D/"

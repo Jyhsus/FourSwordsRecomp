@@ -30,10 +30,5 @@ assets\img\flags.png
     Licence: SIL Open Font License 1.1 -> flags.png-NotoColorEmoji-OFL-1.1.txt
     (upstream-images-NOTICE.md records how the sheet was made).
 
-assets\img\brand_mark.tga, pad_gba.tga, verdict_ok.tga, verdict_warn.tga, verdict_bad.tga,
-verdict_none.tga
-    Pictures of the recomp-ui launcher (https://github.com/mstan/recomp-ui). The repository they
-    come from does not record a separate author or licence for them, so they are credited to
-    recomp-ui and covered by its licence: MIT, Copyright (c) 2026 Matthew Stanley
-    -> recomp-ui-MIT.txt. (Not confirmed with the author: if they came from somewhere else this
-    notice needs correcting before this package is published.)
+Not included: brand_mark, pad_gba and verdict_ok/warn/bad/none (.tga). No page of this launcher uses them
+(tested), so they are left out of this package until their origin is confirmed.

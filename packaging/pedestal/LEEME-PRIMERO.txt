@@ -79,3 +79,9 @@ dos hace que Pedestal.exe lo prepare de nuevo)
 Dentro de este paquete: docs\ (README, PLAYTEST), licenses\, herramientas\ (lo que crea el
 juego: el traductor de la ROM y un MinGW GCC recortado con ninja) y previo\ (piezas hechas
 de antemano). Alfa: espera asperezas.
+
+Que hay y que no hay en este ZIP: nada derivado de la ROM del juego (ni ROM, ni BIOS de Nintendo, ni codigo
+generado a partir del juego, ni imagenes ni sonido del juego). El codigo generado del juego y
+FourSwordsRecomp.exe se crean en tu PC despues de que elijas tu ROM. Las herramientas de herramientas\ son
+software libre de MSYS2: licencias en licenses\, paquetes exactos en licenses\TOOLS-PACKAGES.txt, codigo
+fuente y como obtenerlo en SOURCE-OFFER.txt.

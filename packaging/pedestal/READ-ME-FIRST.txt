@@ -78,3 +78,9 @@ makes Pedestal.exe prepare it again)
 Inside this package: docs\ (README, PLAYTEST), licenses\, herramientas\ (the tools that make
 the game: the ROM translator and a trimmed MinGW GCC with ninja) and previo\ (parts built
 in advance). Alpha: expect rough edges.
+
+What is and is not in this ZIP: nothing derived from the game's ROM (no ROM, no BIOS from Nintendo, no code
+generated from the game, no game pictures or sound). The generated game code and FourSwordsRecomp.exe are
+created on your PC after you choose your ROM. The tools in herramientas\ are free software from MSYS2:
+licences in licenses\, exact packages in licenses\TOOLS-PACKAGES.txt, source and how to get it in
+SOURCE-OFFER.txt.

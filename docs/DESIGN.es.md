@@ -710,7 +710,8 @@ en ejecución (intención del diseño, ver `THIRD-PARTY.txt`; no se ha vuelto a 
 **Discrepancia, abierta:** la sección 0 y `README.md` dicen que no se incluye ni se
 distribuirá código generado, pero un ejecutable distribuido lo lleva compilado. Las dos
 afirmaciones se mantienen hasta que el responsable decida cómo distribuir (sin decidir;
-aquí no se da opinión legal). Opciones vistas: no distribuir el ejecutable y dar fuente
+aquí no se da opinión legal). Para el paquete de la opción B (3 dic 2026) la afirmación se cumple en el propio ZIP: véase
+la última sección de este documento. Opciones vistas: no distribuir el ejecutable y dar fuente
 más pasos de compilación; distribuirlo tras decidir sobre esos archivos; o un paquete en
 el que el jugador genere el código. Las rutas incrustadas de las dos carpetas de
 compilación en el ejecutable son un punto menor aparte (el multijugador local no las usa,
@@ -3138,3 +3139,102 @@ Consecuencia: lo que los programas escriben en stdout/stderr solo se ve si se re
 Comprobado el 3 dic 2026: véase `PROGRESS.md` (misma fecha), que lista lo comprobado y lo no comprobado. Abierto: una persona ante el diálogo nativo, un
 Windows limpio, PC lentos, disco lleno y carpetas de solo lectura. Estado: prototipo sin
 publicar; el ZIP y sus carpetas de prueba están en `local/limpia/protoB/` (fuera del repositorio).
+
+### Candidato de distribución de la opción B: qué lleva el ZIP, qué se crea después, licencias (3 dic 2026)
+
+Comprobado en el candidato construido desde la copia limpia `local/limpia/c1/` (`build2` + `generated`) con
+`tools/package_pedestal.sh`; el ZIP aprobado `def6` quedó intacto como referencia.
+
+**¿Hay en el ZIP algo hecho a partir de la ROM? Comprobado: no.**
+- El ZIP no lleva carpeta `generated/`, ni `recompiled_*.cpp`, ni `dispatch_table`, ni fuente de mapa de símbolos, ni
+  `FourSwordsRecomp.exe`; `Pedestal.exe` enlaza una tabla de despacho vacía (`src/fs_launcher_only.cpp`).
+- Los objetos y bibliotecas de `previo/` se compilan con las fuentes de este repositorio y de GBARecomp: `fs_boot`,
+  `fs_save`, `fs_wide`, `fs_bios`, `main`, `fs_sysinfo`, `fs_full_build`, `fs_local`, `fs_pads`, `fs_prefs`, `fs_pause`, las
+  bibliotecas `libgbarecomp_*`, `libgame_launcher_ui`, `librecomp_*`, `libretcomm_rbengine` y el manifiesto UTF-8. Ninguno
+  lee la ROM al compilarse. `fs_bios` lleva la BIOS sustituta MIT (`third_party/cultofgba_bios`), no la de Nintendo.
+- Escaneo de bytes: 1.883 ventanas de 48 bytes tomadas de la ROM (se descartan las de poca variedad), buscadas en cada
+  archivo de una extracción limpia del ZIP: **0 coincidencias**. El mismo escáner halla 381 de 381 ventanas al
+  ejecutarlo sobre la propia ROM (así que detecta). **Límite:** halla series literales de bytes de la ROM, no texto
+  derivado de ellos (un desensamblado, una tabla de direcciones construida desde la ROM); ese caso se descarta leyendo la
+  lista de contenido de arriba, no con el escaneo.
+- Metadatos que sí se envían: `datos/game.toml` y `datos/symbols/*` (nombres y direcciones del juego, entrada del
+  traductor; no contienen bytes de la ROM). Describen la estructura del juego, y si es aceptable publicarlos **no está
+  decidido** (PROGRESS).
+
+**Qué se produce solo después de que el jugador elija su archivo** (`prepare::Job`, en la carpeta del programa): `rom.cfg`
+(la ruta de la ROM), `generated/` (C++ traducido, 34 archivos; se borra al terminar), `obj/` (se borra),
+`FourSwordsRecomp.exe` (con el código generado compilado), `preparado.txt`, `preparar.lock` (mientras corre),
+`preparar.log`/`preparar-*.log`, y más tarde las partidas (`saves/`), ajustes y registros de sesión. La ROM se lee en su
+sitio y nunca se copia.
+
+**Herramientas enviadas, con los paquetes exactos.** `tools/msys2_inventory.sh` pregunta a pacman qué paquete es dueño de
+cada archivo enviado (`pacman -Qo`) y escribe `licenses/TOOLS-PACKAGES.txt` (paquete, versión, licencia según el registro,
+integridad de `pacman -Qkk`, archivos enviados, paquete fuente). Resultado: 19 paquetes de MSYS2 (`mingw-w64-x86_64-`:
+SDL2 2.32.10-1, binutils 2.47-3, crt, headers y winpthreads/libwinpthread 14.0.0.r426.g4564ee4b5-1, gcc/libgcc/libstdc++
+16.2.0-4, gettext-runtime 1.0-1, gmp 6.3.0-2, isl 0.28-1, libiconv 1.19-1, mpc 1.4.1-1, mpfr 4.2.2-3, ninja 1.13.2-1,
+windows-default-manifest 20260815-1, zlib 1.3.2-2, zstd 1.5.7-2); todos dan 0 archivos alterados, es decir, los archivos
+enviados son los del paquete. Fuentes: 16 paquetes fuente de MSYS2 (`https://repo.msys2.org/mingw/sources/`; PKGBUILD,
+parches y tarball original) se descargan y se comprueban contra sus firmas con `tools/fetch_msys2_sources.sh`; se publican
+**junto al** ZIP (`fuentes-correspondientes/`, con `SHA256SUMS.txt` y `SIGNATURES.txt`), no dentro. `SOURCE-OFFER.txt` (en el ZIP)
+dice dónde están y lleva una oferta escrita de tres años.
+Textos de licencia: solo se copian de MSYS2 las carpetas de los paquetes enviados (`licenses/tools-msys2/`; antes entraba
+toda la carpeta de licencias de MSYS2, 55 carpetas). MSYS2 no incluye texto para GMP, MPFR, MPC ni ISL: se tomaron de los
+tarballs originales (`packaging/pedestal/licenses/tools-extra/`, con un README que dice de dónde sale cada archivo).
+`windows-default-manifest` consta como `custom:Public Domain` y no tiene texto que enviar.
+**No comprobado:** que el campo de licencia de MSYS2 sea completo para cada paquete (es su propio registro, no una
+auditoría de cada archivo); que la redacción de la oferta escrita baste; cualquier revisión legal. El contacto del editor
+y la dirección del repositorio en `SOURCE-OFFER.txt` son marcadores por rellenar antes de publicar.
+
+**Imágenes.** El launcher tolera una imagen ausente (el id 0 no dibuja nada). `brand_mark`, `pad_gba` y
+`verdict_ok/warn/bad/none` (.tga) se quitaron del candidato: en una comparación de píxeles de las páginas de Pedestal
+(páginas estáticas, con y sin rom.cfg, con y sin los seis archivos) **0 píxeles difieren**; Sala dibuja su propio logo.
+En el propio candidato (primer uso
+hasta el relevo, 116 s; segunda apertura; páginas Jugar, Archivos del juego y Ajustes del juego miradas; Controles y Mods
+capturadas pero no inspeccionadas) no falta nada a simple vista. No se comparó píxel a píxel con `def6` en el juego completo. `flags.png` se queda (se usa).
+La foto original de `pad_gba` se identificó y coincide (PROGRESS), pero el paquete ya no la necesita.
+
+#### Cierre del candidato (`cand2`, 4 dic 2026)
+
+**Metadatos del juego (`datos/game.toml`, `datos/symbols/*`).** De dónde salen, según el historial de este repositorio:
+`game.toml` (269 líneas) está escrito a mano y creció con los hitos (primer commit 22 oct 2026, «scaffold on GBARecomp»):
+hashes de identidad, tipo de guardado, tablas de salto declaradas a mano, copias de código y puntos de entrada hallados al
+ejecutar el juego (cada dirección «verificada contra el volcado del jugador», como dice su cabecera). Sus nombres son
+etiquetas propias del proyecto más los nombres estándar de la comunidad del controlador de sonido de GBA (`m4aSoundMain`,
+`SoundMain`, `MPlayMain`, `SoundMainRAM`); no consta que se copiara código de descompilaciones (no se auditó línea a línea; CLAUDE.md permite importar solo
+nombres y direcciones; no existe `imported_symbols.tsv`, el traductor informa «loaded 0 seed symbols»). `AZLE_symbols.toml` (420
+líneas, 52 notas) lo escribe `tools/audit_jump_tables.py` a partir del informe del propio traductor;
+`AZLE_data_pointers.toml` (5.428 líneas, unas 1.350 entradas) lo escribe `tools/scan_code_pointers.ps1` escaneando la ROM
+en busca de punteros Thumb. Ambos contienen **solo direcciones y modos, ningún byte de la ROM** (el escaneo de bytes
+coincide). **Qué recibe `gba_recompile`:** el paquete le pasa los tres archivos (`src/fs_prepare.cpp`), y son la configuración con la
+que se preparó y probó el juego. El traductor también produce salida con configuraciones parciales, pero distinta. Medido con
+la ROM real y el traductor del paquete: `game.toml` solo descubre 486.689 funciones (datos decodificados como código ARM),
+escribe 605 MB de C++ y llegó a 7 GB de RAM; con `AZLE_symbols.toml`, 33.971 funciones (329 MB); con ambos, 47.198 (447 MB),
+la configuración con que se compila el juego (las parciales no se jugaron). **Decisión (mantenedor, 4 dic 2026):** los tres
+archivos se quedan en el candidato. Describen la estructura del juego de Nintendo; aquí no se da opinión legal. La parte
+derivada de la ROM es la lista de direcciones hallada por escaneo; el resto es trabajo propio.
+
+**Paquetes binarios y fuente.** Los 19 paquetes binarios salen de 16 paquetes fuente (gcc construye `gcc`, `libgcc` y
+`libstdc++`; winpthreads construye `winpthreads` y `libwinpthread`; gettext construye `gettext-runtime`): tabla en
+`packaging/pedestal/SOURCES-README.txt`. Abriendo cada archivo (leído con `.SRCINFO`): están los 75 archivos que lista
+cada receta (PKGBUILD, parches, tarballs originales y firmas); en `crt`, `headers` y `winpthreads` la receta descarga un
+commit de git y el paquete lleva el repositorio entero (el commit `4564ee4b5` se halló dentro); `windows-default-manifest`
+lleva su generador `genrc.py`. No falta nada de lo que las recetas descargan; las URL del PKGBUILD solo dicen de dónde
+salieron los archivos. **No comprobado:** que los tarballs originales coincidan con las sumas de cada PKGBUILD (se
+verificaron las firmas de los paquetes fuente, no cada suma interna) ni que las recetas reconstruyan los binarios bit a bit
+(no se intentó). `tools/package_sources.sh` construye `Pedestal-fuentes-win64.zip` (los 16 paquetes fuente y sus firmas,
+`SHA256SUMS.txt`, `SIGNATURES.txt`, `SOURCES-README.txt`, el inventario; 328 MB), comprueba que la carpeta tenga
+exactamente los paquetes del inventario y repite las sumas tras extraer.
+
+**Modalidad de publicación.** El ZIP y el archivo de fuentes lado a lado en la misma release; `SOURCE-OFFER.txt` apunta al
+archivo de fuentes, a MSYS2, al repositorio público (https://github.com/Jyhsus/FourSwordsRecomp, responde HTTP 200 sin
+iniciar sesión, 4 dic 2026; puede no tener aún el commit de esta compilación) y a su página de issues; no se escribe ningún
+contacto personal. Decisión (mantenedor, 4 dic 2026): opción A, los dos ZIP juntos en la misma release con sus hashes y las instrucciones de
+descarga; la oferta escrita de tres años **no está en el ZIP** (borrador en `packaging/pedestal/WRITTEN-OFFER-DRAFT.md`).
+El push y la publicación siguen pendientes de autorización del mantenedor. Textos externos:
+`packaging/pedestal/DOWNLOAD.md` / `DESCARGA.es.md` (con los dos SHA-256).
+
+**Última prueba (`cand2`, ZIP final).** Extracción limpia; primer uso hasta el relevo 112,5 s; segunda apertura; sesión local
+de dos jugadores con dos invitados desde el juego preparado: los dos en modo 9 (la sala de enlace) hasta el fotograma 1.200,
+0 bloqueos en los primeros 600 (audio ficticio, sin mando, teclado para el jugador 1). Página Controles vista (teclado y lista
+de asignaciones); Mods muestra el aviso «Mods en desarrollo» (según el diseño). Una captura anterior de Controles era errónea
+(el aviso de Mods la tapaba) y se repitió. No repetido en `cand2`: dos instancias, ejecutable dañado, cancelar, un PC limpio.

@@ -59,7 +59,11 @@ No es la de Nintendo, y sus límites de precisión constan en
 
 **No se incluye ni se distribuirá nunca ROM, BIOS de Nintendo, código generado ni recursos del
 juego.** El C++ generado deriva de la ROM, así que se produce en tu equipo y está
-en `.gitignore`.
+en `.gitignore`. En la descarga de Windows de la alfa («opción B», Pedestal) el juego no va en el
+ZIP: se crea en tu PC, con tu propia ROM, después de que elijas ese archivo (comprobado el 3 dic 2026:
+ningún byte de la ROM en el ZIP, ni código generado ni ejecutable del juego; [docs/DESIGN.es.md](docs/DESIGN.es.md),
+final del documento). El ZIP sí lleva herramientas libres de MSYS2 (GCC, binutils, MinGW-w64 y sus bibliotecas):
+sus licencias, los paquetes exactos y dónde obtener el código fuente están en `licenses/` y `SOURCE-OFFER.txt`.
 
 ## Compilar (Windows)
 
