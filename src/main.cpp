@@ -46,6 +46,7 @@
 #include "asset_picker.h"
 #include "fs_modes.h"
 #include "fs_prefs.h"
+#include "fs_gl_notice.h"
 #include "fs_sala.h"
 #include "fs_slots_ui.h"
 #include "fs_ui_prefs.h"
@@ -376,7 +377,10 @@ int main(int argc, char** argv) {
                 };
                 pages.emplace(std::move(setup));
             }
-            if (game_launcher_preboot(run_args, opts)) return 0;   // user quit the launcher
+            if (game_launcher_preboot(run_args, opts)) {
+                // The player quit, or the launcher could not start OpenGL (it showed the notice).
+                return fsr::sala::opengl_failed() ? fsr::kExitNoOpenGL : 0;
+            }
             if (pages) chosen = pages->result();
         }
         if (from_launcher && !(opts.netplay && opts.netplay->enabled)) {
@@ -404,6 +408,7 @@ int main(int argc, char** argv) {
                 }
                 picked = fsr::run_slot_screen(screen);
             }
+            if (picked == fsr::kSlotScreenNoGl) return fsr::kExitNoOpenGL;   // the notice was shown
             if (picked == fsr::kSlotScreenQuit) return 0;
             reopen_launcher = true;
             // Online rooms are the launcher's netplay page.

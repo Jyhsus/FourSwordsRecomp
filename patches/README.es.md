@@ -19,6 +19,7 @@ git -C gbarecomp apply ../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch
 git -C gbarecomp apply ../patches/gbarecomp/0007-host-window-host-ui.patch
 git -C gbarecomp apply ../patches/gbarecomp/0008-runtime-builtin-bios.patch
 git -C recomp-ui apply ../patches/recomp-ui/0001-launcher-host-ui.patch
+git -C recomp-ui apply ../patches/recomp-ui/0002-launcher-gl-init-check.patch
 ```
 
 El parche del launcher es el mismo tipo de archivo para
@@ -59,6 +60,7 @@ de la BIOS también cambia un archivo allí).
 | `gbarecomp/0007-host-window-host-ui.patch` | `HostWindow::set_host_ui()` permite a un juego recibir antes los eventos de la ventana y dibujar sobre la imagen, y `set_screen_model()` cambia el color de pantalla de una ventana abierta; lo usa el menú de pausa del juego local, que además evita que Esc termine la sesión (docs/DESIGN.es.md §12). Sin una interfaz registrada no cambia nada | Sin enviar (28 nov 2026) |
 | `gbarecomp/0008-runtime-builtin-bios.patch` | `RunOptions::builtin_bios` permite que un juego incorpore al programa una BIOS de sustitución con licencia libre: no se pide, lee ni recuerda ningún archivo de BIOS, el launcher no muestra la fila de BIOS y el juego local acepta la imagen (docs/DESIGN.md §8.2). Sin él nada cambia; el ejecutor en línea no se modifica | Sin enviar (30 nov 2026) |
 | `recomp-ui/0001-launcher-host-ui.patch` | `launcher_backend_set_host_ui()` permite a un juego dibujar la cabecera, las páginas y el pie del launcher, fijar su tema y sus fuentes, y arrancar la partida con las comprobaciones del propio botón PLAY; `launcher_backend_browse_rom()` (30 nov 2026) abre el selector de ROM original desde un botón del juego; la usan las páginas Sala (docs/DESIGN.es.md §12). Además, dos ganchos de prueba: las teclas de guion llegan al backend SDL2, y un mando virtual, que puede declarar los identificadores USB de un fabricante. Un juego que no se registre conserva el launcher original | Sin enviar (27 nov 2026) |
+| `recomp-ui/0002-launcher-gl-init-check.patch` | El launcher ignoraba el valor que devuelve `ImGui_ImplOpenGL3_Init()`: en una ventana sin OpenGL 3 (sin controlador, una máquina virtual) la siguiente carga de textura se cerraba con `0xC0000005`. Ahora el fallo se registra con el renderizador y la versión, se avisa al anfitrión con el nuevo callback `LauncherHostUi.gl_failed` (sin él, un cuadro de mensaje simple en inglés), el launcher se cierra antes de cargar ninguna textura y `launcher_backend_gl_failed()` dice al anfitrión que salga con un código de error. Se aplica después del 0001 (3 dic 2026; comprobado en Windows Sandbox, PROGRESS) | Sin enviar (3 dic 2026) |
 
 Cuando upstream acepte un parche, actualiza el submódulo a una versión que lo
 incluya y borra el archivo del parche, su fila aquí y la comprobación de CMake.

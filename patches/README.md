@@ -19,6 +19,7 @@ git -C gbarecomp apply ../patches/gbarecomp/0006-ppu-wide-bg-tile-rows.patch
 git -C gbarecomp apply ../patches/gbarecomp/0007-host-window-host-ui.patch
 git -C gbarecomp apply ../patches/gbarecomp/0008-runtime-builtin-bios.patch
 git -C recomp-ui apply ../patches/recomp-ui/0001-launcher-host-ui.patch
+git -C recomp-ui apply ../patches/recomp-ui/0002-launcher-gl-init-check.patch
 ```
 
 The launcher patch is the same kind of file for
@@ -59,6 +60,7 @@ step also changes a file there).
 | `gbarecomp/0007-host-window-host-ui.patch` | `HostWindow::set_host_ui()` lets a game see the window's events first and draw over the picture, and `set_screen_model()` changes the screen colours of an open window; used by local play's pause menu, which also keeps Escape from ending the session (docs/DESIGN.md §12). Without a registered host UI nothing changes | Not sent (28 Nov 2026) |
 | `gbarecomp/0008-runtime-builtin-bios.patch` | `RunOptions::builtin_bios` lets a game build a freely licensed replacement BIOS into the program: no BIOS file is asked for, read or remembered, the launcher shows no BIOS row and local play accepts the image (docs/DESIGN.md §8.2). Without it nothing changes; the online runner is unchanged | Not sent (30 Nov 2026) |
 | `recomp-ui/0001-launcher-host-ui.patch` | `launcher_backend_set_host_ui()` lets a game draw the launcher's header, pages and footer, set its theme and fonts, and start the game with the PLAY button's own checks; `launcher_backend_browse_rom()` (30 Nov 2026) runs the stock ROM picker from a host's button; used by the Sala pages (docs/DESIGN.md §12). Also two test hooks: scripted keys reach the SDL2 backend, and a virtual controller, which may carry a maker's USB ids. A host that does not register keeps the stock launcher | Not sent (27 Nov 2026) |
+| `recomp-ui/0002-launcher-gl-init-check.patch` | The launcher ignored the value returned by `ImGui_ImplOpenGL3_Init()`: on a window without OpenGL 3 (no driver, a virtual machine) the next texture load crashed with `0xC0000005`. Now the failure is logged with the renderer and version, the host is told through the new `LauncherHostUi.gl_failed` callback (a plain English message box without one), the launcher closes before any texture is loaded and `launcher_backend_gl_failed()` tells the host to exit with an error code. Applies after 0001 (3 Dec 2026; checked in Windows Sandbox, docs/DESIGN.md §12 and PROGRESS) | Not sent (3 Dec 2026) |
 
 When a patch is merged upstream, update the submodule past it and delete the
 patch file, its row here and the CMake check.

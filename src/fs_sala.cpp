@@ -20,6 +20,7 @@
 
 #include "fs_activity.h"
 #include "fs_controls.h"
+#include "fs_gl_notice.h"
 #include "fs_link_sprites.h"
 #include "fs_modes.h"
 #include "fs_motion.h"
@@ -256,6 +257,8 @@ Launcher::Impl::Impl(Setup s) : setup(std::move(s)) {
         static_cast<Impl*>(c)->footer(m, *t);
     };
     hooks.closing = [](void* c) { static_cast<Impl*>(c)->closing(); };
+    // No OpenGL 3.3: the notice in the language chosen above, then the launcher closes.
+    hooks.gl_failed = [](void*, const char* detail) { report_gl_failure("launcher", detail); };
 }
 
 Launcher::Launcher(Setup setup) : impl_(std::make_unique<Impl>(std::move(setup))) {
@@ -2087,5 +2090,7 @@ void Launcher::Impl::closing() {
         panel.reset();   // while SDL is still up: it may hold controllers
     }
 }
+
+bool opengl_failed() { return launcher_backend_gl_failed() != 0; }
 
 }  // namespace fsr::sala

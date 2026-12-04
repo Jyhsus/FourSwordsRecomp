@@ -241,11 +241,17 @@ if(GBAGAME_RECOMP_UI)
             "recomp-ui lacks a local patch. Run: git -C recomp-ui apply "
             "../patches/recomp-ui/0001-launcher-host-ui.patch (see patches/README.md)")
     endif()
+    if(NOT _recomp_ui_backend_h MATCHES "launcher_backend_gl_failed")
+        message(FATAL_ERROR
+            "recomp-ui lacks a local patch. Run: git -C recomp-ui apply "
+            "../patches/recomp-ui/0002-launcher-gl-init-check.patch (see patches/README.md)")
+    endif()
     # The file screen (section 8.1) and the launcher's Sala pages (section 12)
     # use the launcher's SDL2 + ImGui build.
     add_library(game_launcher_ui STATIC src/game_launcher_boot.cpp src/fs_slots_ui.cpp
         src/fs_sala.cpp src/fs_controls.cpp src/fs_motion.cpp src/fs_ui_prefs.cpp src/fs_volume.cpp
-        src/fs_link_sprites.cpp src/fs_link_portraits.cpp src/fs_activity.cpp)
+        src/fs_link_sprites.cpp src/fs_link_portraits.cpp src/fs_activity.cpp
+        src/fs_gl_notice.cpp)
     target_include_directories(game_launcher_ui PRIVATE
         "${GBARECOMP_ROOT}/src/runtime" "${GBARECOMP_ROOT}/src/gba" src)
     target_compile_definitions(game_launcher_ui PRIVATE GBARECOMP_ENABLE_MODS=1)
@@ -310,6 +316,12 @@ if(BUILD_TESTING)
         target_include_directories(fs_activity_test PRIVATE src)
         target_link_libraries(fs_activity_test PRIVATE SDL2::SDL2)
         add_test(NAME fs_activity COMMAND fs_activity_test)
+        # The notice for a window without OpenGL 3.3: ctest --test-dir build -R fs_gl_notice
+        add_executable(fs_gl_notice_test tests/fs_gl_notice_test.cpp src/fs_gl_notice.cpp
+            src/fs_ui_prefs.cpp)
+        target_include_directories(fs_gl_notice_test PRIVATE src)
+        target_link_libraries(fs_gl_notice_test PRIVATE SDL2::SDL2)
+        add_test(NAME fs_gl_notice COMMAND fs_gl_notice_test)
     endif()
 endif()
 

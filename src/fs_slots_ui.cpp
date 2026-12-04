@@ -20,6 +20,7 @@
 #include "imgui_impl_sdl2.h"
 #include "launcher_theme.h"
 
+#include "fs_gl_notice.h"
 #include "fs_modes.h"
 #include "fs_save.h"
 #include "fs_ui_prefs.h"
@@ -840,11 +841,15 @@ int run_slot_screen(SlotScreen& paths) {
         880, 640, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     SDL_GLContext gl = window ? SDL_GL_CreateContext(window) : nullptr;
     if (!gl) {
-        std::fprintf(stderr, "[fsr] file screen: %s\n", SDL_GetError());
+        // The same cause as an OpenGL backend that will not start below: no
+        // OpenGL 3.3 from this machine. Say so instead of closing in silence.
+        const std::string reason = SDL_GetError();
+        std::fprintf(stderr, "[fsr] file screen: %s\n", reason.c_str());
         if (window) SDL_DestroyWindow(window);
         SDL_GL_ResetAttributes();
+        report_gl_failure("file screen", reason.c_str());
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);
-        return kSlotScreenQuit;
+        return kSlotScreenNoGl;
     }
     SDL_SetWindowMinimumSize(window, 800, 600);  // the name dialog fits
     SDL_GL_MakeCurrent(window, gl);
@@ -874,7 +879,27 @@ int run_slot_screen(SlotScreen& paths) {
     }
 
     ImGui_ImplSDL2_InitForOpenGL(window, gl);
-    ImGui_ImplOpenGL3_Init("#version 330");
+    if (!ImGui_ImplOpenGL3_Init("#version 330")) {
+        // The loader could not get OpenGL 3 from the context (software GDI
+        // renderer, no driver): any GL call below would crash. The OpenGL
+        // backend left no data, so there is no OpenGL3_Shutdown to call.
+        typedef const unsigned char* (*GetStringFn)(unsigned int);
+        auto get = reinterpret_cast<GetStringFn>(SDL_GL_GetProcAddress("glGetString"));
+        std::string detail;
+        if (get) {
+            const char* renderer = reinterpret_cast<const char*>(get(GL_RENDERER));
+            const char* version = reinterpret_cast<const char*>(get(GL_VERSION));
+            detail = std::string(renderer ? renderer : "?") + ", OpenGL " + (version ? version : "?");
+        }
+        ImGui_ImplSDL2_Shutdown();
+        ImGui::DestroyContext();
+        SDL_GL_DeleteContext(gl);
+        SDL_DestroyWindow(window);
+        SDL_GL_ResetAttributes();
+        report_gl_failure("file screen", detail.c_str());
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);
+        return kSlotScreenNoGl;
+    }
 
     SlotScreenImpl screen(paths);
     int result = kStay;

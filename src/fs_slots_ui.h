@@ -32,6 +32,7 @@ constexpr int kSlotScreenBack = -1;    // back to the launcher
 constexpr int kSlotScreenQuit = -2;    // window closed
 constexpr int kSlotScreenLocal = -3;   // start local multiplayer (screen.local)
 constexpr int kSlotScreenOnline = -4;  // the launcher, for its online rooms
+constexpr int kSlotScreenNoGl = -5;    // no OpenGL 3.3: the notice was shown, the program should exit
 
 // Returns the slot to play (0-2) or one of the kSlotScreen codes.
 int run_slot_screen(SlotScreen& screen);

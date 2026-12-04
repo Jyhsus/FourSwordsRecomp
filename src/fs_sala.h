@@ -58,4 +58,8 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// True when the last launcher run ended because its window had no OpenGL 3.3
+// (the notice was already shown): the program should exit with an error code.
+bool opengl_failed();
+
 }  // namespace fsr::sala
