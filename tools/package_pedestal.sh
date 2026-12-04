@@ -131,11 +131,22 @@ cd "$D"
 printf '1 24 "%s"\n' "$(cygpath -m "$HERE")/recomp-ui/windows/recomp_utf8.manifest" > previo/manifest.rc
 windres -O coff previo/manifest.rc previo/obj/manifest.obj
 rm -f previo/manifest.rc
+# An icon (resource 1, which SDL's window class loads: Explorer, title bar, taskbar), only if the project has one
+# (assets/brand/pedestal.ico, made by tools/brand_render.py from its own logo). The player's link reuses this object, so
+# the game made on the player's PC has it too. Without the file the package is built as before.
+ICONO=""
+if [ -f "$HERE/assets/brand/pedestal.ico" ]; then
+    printf '1 ICON "%s"\n' "$(cygpath -m "$HERE")/assets/brand/pedestal.ico" > previo/icono.rc
+    windres -O coff previo/icono.rc previo/obj/icono.obj
+    rm -f previo/icono.rc
+    ICONO=" icono"
+    printf 'head=%s\ntail=%s\nlibs=%s\n' "$HEAD" "$TAIL$ICONO" "$LIBS" > "$D/previo/enlace.txt"
+fi
 g++ -O3 -DNDEBUG -std=gnu++20 -I"$HERE/src" -c "$HERE/src/fs_launcher_only.cpp" -o previo/obj/fs_launcher_only.obj
 OBJS=""
 for o in $HEAD; do OBJS="$OBJS previo/obj/$o.obj"; done
 OBJS="$OBJS previo/obj/fs_launcher_only.obj"
-for o in main fs_sysinfo fs_local fs_pads fs_prefs fs_pause manifest; do OBJS="$OBJS previo/obj/$o.obj"; done
+for o in main fs_sysinfo fs_local fs_pads fs_prefs fs_pause manifest${ICONO}; do OBJS="$OBJS previo/obj/$o.obj"; done
 # shellcheck disable=SC2086
 g++ -O3 -DNDEBUG -Wl,--stack,16777216 -o Pedestal.exe $OBJS $LIBS
 rm -f previo/obj/fs_launcher_only.obj

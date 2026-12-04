@@ -184,6 +184,20 @@ target_include_directories(FourSwordsRecomp PRIVATE
     "${GBARECOMP_ROOT}/src/runtime"
     "${GBARECOMP_ROOT}/src/debug")
 
+# An icon for the executable (Explorer, title bar, taskbar): resource 1, which SDL's window class loads. Used only if
+# assets/brand/pedestal.ico exists (made by tools/brand_render.py from the project's own logo, assets/brand/*.svg);
+# the repository ships none yet, and the build is the same without it.
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/brand/pedestal.ico")
+    if(NOT MSVC)
+        enable_language(RC)
+    endif()
+    set(FSR_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/fsr_icon.rc")
+    file(WRITE "${FSR_ICON_RC}.in" "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/brand/pedestal.ico\"\n")
+    configure_file("${FSR_ICON_RC}.in" "${FSR_ICON_RC}" COPYONLY)
+    target_sources(FourSwordsRecomp PRIVATE "${FSR_ICON_RC}")
+    set_property(SOURCE "${FSR_ICON_RC}" PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/brand/pedestal.ico")
+endif()
+
 if(MSVC)
     target_link_libraries(FourSwordsRecomp PRIVATE
         gbarecomp_runtime gbarecomp_debug gbarecomp_gba gbarecomp_armv4t)
