@@ -1,4 +1,4 @@
-# FourSwordsRecomp
+# FourSwordsRecomp — Pedestal
 
 **The Legend of Zelda: Four Swords (GBA), recompilado estáticamente a PC nativo — solo, sin A Link to the Past.**
 
