@@ -23,6 +23,7 @@
 #include "fs_gl_notice.h"
 #include "fs_link_sprites.h"
 #include "fs_modes.h"
+#include "fs_prepare.h"
 #include "fs_motion.h"
 #include "fs_save.h"
 #include "fs_slots_ui.h"
@@ -43,7 +44,7 @@ constexpr float kLocalFooterHeight = 52.0f;   // the player cards need the heigh
 constexpr float kControlWidth = 290.0f;
 
 // OriginalFiles: the stock panel, reached from Game files for the save row.
-enum class Section { Home, Local, Files, Controls, GameFiles, OriginalFiles };
+enum class Section { Home, Local, Files, Controls, GameFiles, OriginalFiles, Prepare };
 enum class Tab { Play, Settings, Controls, GameFiles, Mods };
 enum class Confirm { None, SkipLauncher, RestoreDefaults };
 enum class Icon { Four, Nine };
@@ -155,6 +156,16 @@ struct Launcher::Impl {
     // one chosen on Controls (its map).
     controls::Device nav_device = controls::Device::Keyboard;
     controls::Device map_device = controls::Device::Keyboard;
+    // Preparing the game (docs/DESIGN.md section 12).
+    std::unique_ptr<prepare::Job> job;
+    bool cancel_asked = false;
+    bool busy_other = false;     // another window holds the folder's lock
+    bool busy_asked = false;
+    bool handoff_failed = false;
+    prepare::Stage seen_stage = prepare::Stage::Idle;
+    // --open-local: Local play opens by itself once the remembered ROM is accepted.
+    bool open_local_pending = false;
+    int open_local_frames = 0;
     bool tabs_armed = false;    // the tab buttons have been seen released and free
     int bind_in_view = -1;      // the keyboard assignment last scrolled into view
     std::string notice;         // shown on the page it was raised for
@@ -217,8 +228,39 @@ struct Launcher::Impl {
     void settings(LauncherModel* m, const LauncherTheme& th);
     void game_files(LauncherModel* m, const LauncherTheme& th);
     bool files_section() const {
-        return section == Section::GameFiles || section == Section::OriginalFiles;
+        return section == Section::GameFiles || section == Section::OriginalFiles ||
+               section == Section::Prepare;
     }
+    // Option B: the launcher-only program makes the game on the player's PC.
+    bool prepare_mode() const { return !setup.prepare_root.empty(); }
+    bool preparing() const { return job && job->running(); }
+    // Asked at every frame of the file pages. is_ready() reads the whole program to check its
+    // digest, so the answer is kept while the marker and the program keep the same time and size.
+    bool prepared() const {
+        if (setup.ignore_marker) return false;
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        std::string key;
+        for (const char* name : {prepare::kMarkerName, prepare::kProgramName}) {
+            const fs::path file = fs::path(setup.prepare_root) / name;
+            const auto when = fs::last_write_time(file, ec);
+            key += ec ? std::string("-") : std::to_string(when.time_since_epoch().count());
+            const auto bytes = fs::file_size(file, ec);
+            key += ec ? std::string("/-;") : "/" + std::to_string(bytes) + ";";
+        }
+        if (ready_valid && ready_key == key) return ready_value;
+        ready_value = prepare::is_ready(setup.prepare_root, setup.rom_sha1, setup.build);
+        ready_key = key;
+        ready_valid = true;
+        return ready_value;
+    }
+    mutable bool ready_valid = false;
+    mutable bool ready_value = false;
+    mutable std::string ready_key;
+    void enter_prepare(LauncherModel* m);
+    bool handoff(LauncherModel* m);
+    void start_prepare(LauncherModel* m);
+    void prepare_page(LauncherModel* m, const LauncherTheme& th);
     void stock_page(LauncherModel* m, const LauncherTheme& th, const char* title,
                     const char* const* panels);
     void controls_page(LauncherModel* m, const LauncherTheme& th);
@@ -235,6 +277,7 @@ Launcher::Impl::Impl(Setup s) : setup(std::move(s)) {
     ui::load(setup.ui_file, prefs);
     ui::set_language(prefs.language);
     result.local = setup.local;
+    open_local_pending = setup.open_local;
     // The main action starts with the focus.
     restore = single_offered() ? "card.play" : "card.local";
 
@@ -361,6 +404,7 @@ void Launcher::Impl::focus_before(const char* name) {
 }
 
 void Launcher::Impl::go(LauncherModel* m, Tab tab) {
+    if (preparing()) return;   // the tools are running: stay on their page
     launcher_model_cancel_capture(m);
     launcher_model_cancel_hk_capture(m);
     launcher_model_cancel_camera_capture(m);
@@ -390,6 +434,13 @@ void Launcher::Impl::go(LauncherModel* m, Tab tab) {
 }
 
 void Launcher::Impl::go_back(LauncherModel* m) {
+    if (preparing()) return;   // only Cancel leaves a running preparation
+    if (m->view == LNG_VIEW_DASHBOARD && section == Section::Prepare) {
+        job.reset();
+        go(m, Tab::GameFiles);
+        restore = "files.browse";
+        return;
+    }
     if (m->view == LNG_VIEW_CONTROLLER) {
         go(m, Tab::Controls);
         restore = "tab.controls";
@@ -449,6 +500,10 @@ SlotPanel& Launcher::Impl::files(const LauncherModel* m) {
 
 // The player chose how to play: the launcher's own PLAY does the rest.
 void Launcher::Impl::start(LauncherModel* m, Pick pick, int slot) {
+    if (prepare_mode() && !prepared()) {   // nothing to run yet
+        enter_prepare(m);
+        return;
+    }
     result.pick = pick;
     result.slot = slot;
     if (!launcher_backend_request_play(m)) need_game_files(m);
@@ -468,6 +523,14 @@ void Launcher::Impl::need_game_files(LauncherModel* m) {
 // The Local play page. The first time, player N gets the N-th file in use; from
 // then on the plan is as it was left.
 void Launcher::Impl::show_local(LauncherModel* m, const char* focus) {
+    if (prepare_mode()) {
+        if (prepared()) {   // made meanwhile (by another window): go on in the game
+            if (!handoff(m)) need_game_files(m);
+        } else {
+            enter_prepare(m);   // the game is made first
+        }
+        return;
+    }
     go(m, Tab::Play);
     SlotPanel& local = files(m);
     if (local_planned) local.reopen_local();
@@ -475,6 +538,47 @@ void Launcher::Impl::show_local(LauncherModel* m, const char* focus) {
     local_planned = true;
     section = Section::Local;
     restore = focus;
+}
+
+void Launcher::Impl::enter_prepare(LauncherModel* m) {
+    if (!preparing()) {
+        job.reset();
+        cancel_asked = false;
+        handoff_failed = false;
+        result.handoff = false;
+    }
+    go(m, Tab::GameFiles);
+    section = Section::Prepare;
+    notice.clear();
+    restore = "prepare.start";
+}
+
+// The prepared game takes over: the launcher's own PLAY ends this run and main starts it.
+bool Launcher::Impl::handoff(LauncherModel* m) {
+    result.handoff = true;
+    const int played = launcher_backend_request_play(m);
+    std::fprintf(stderr, "[fsr] prepared: asking the launcher to hand over (%d)\n", played);
+    if (!played) {
+        result.handoff = false;
+        handoff_failed = true;
+    }
+    return played != 0;
+}
+
+void Launcher::Impl::start_prepare(LauncherModel* m) {
+    if (!launcher_model_rom_verified(m)) return;   // the marker names the accepted ROM
+    prepare::Request request;
+    request.root = setup.prepare_root;
+    request.rom = std::filesystem::path(m->rom_full);
+    request.rom_sha1 = setup.rom_sha1;
+    request.build = setup.build;
+    job = std::make_unique<prepare::Job>(request);
+    cancel_asked = false;
+    handoff_failed = false;
+    result.handoff = false;
+    seen_stage = prepare::Stage::Idle;
+    job->start();
+    restore = "prepare.cancel";
 }
 
 void Launcher::Impl::save_prefs() {
@@ -824,7 +928,9 @@ void Launcher::Impl::footer(LauncherModel* m, const LauncherTheme& th) {
     if (!home) {
         ImGui::SetCursorPos(ImVec2(column_x + 4.0f, top));
         focus_before("foot.back");
+        ImGui::BeginDisabled(preparing());
         if (ImGui::Button(tr("< Back", "< Volver"), ImVec2(130.0f, 38.0f))) go_back(m);
+        ImGui::EndDisabled();
     }
     ImGui::SetCursorPos(ImVec2(column_x + column_w - 4.0f, top + 19.0f));
     controls::draw_hints(th, small_font ? small_font : ImGui::GetFont(), nav_device,
@@ -841,6 +947,24 @@ int Launcher::Impl::body(LauncherModel* m, const LauncherTheme& th) {
     moves.page(static_cast<int>(m->view) * 16 + static_cast<int>(section));
     const bool ours = m->view == LNG_VIEW_DASHBOARD || m->view == LNG_VIEW_SETTINGS;
     if (!ours) return 0;   // Controller and Mods: the stock pages
+
+    // --open-local: the game was just prepared; go on to Local play with the ROM
+    // the launcher remembered (it is accepted a few frames after the start).
+    if (open_local_pending && section == Section::Home && m->view == LNG_VIEW_DASHBOARD) {
+        if (playable(m)) {
+            open_local_pending = false;
+            show_local(m, "local.players");
+        } else if (++open_local_frames > 300) {
+            open_local_pending = false;   // no ROM to go on with: stay on Home
+        }
+    }
+
+    // Another window is preparing in this folder: say so, on the Prepare page.
+    if (setup.busy && !busy_asked) {
+        busy_asked = true;
+        busy_other = true;
+        enter_prepare(m);
+    }
 
     measure_column();
     // The page is drawn straight into the launcher's body, narrowed to the
@@ -869,6 +993,8 @@ int Launcher::Impl::body(LauncherModel* m, const LauncherTheme& th) {
         controls_page(m, th);
     } else if (section == Section::GameFiles) {
         game_files(m, th);
+    } else if (section == Section::Prepare) {
+        prepare_page(m, th);
     } else {
         static const char* const panels[] = {"game", nullptr};
         stock_page(m, th, tr("Game files", "Archivos del juego"), panels);
@@ -1429,6 +1555,12 @@ void Launcher::Impl::game_files(LauncherModel* m, const LauncherTheme& th) {
     rom_page_seen = true;
     shown_rom = rom;
     if (ready) notice.clear();
+    // Option B: the accepted ROM leads straight to the preparation, in this window.
+    if (prepare_mode() && ready && accepted && !preparing() && !prepared() &&
+        setup.fixed_slot < 0 && restore == "files.continue") {
+        enter_prepare(m);
+        return;
+    }
 
     heading(th, tr("Game files", "Archivos del juego"));
     text(nullptr, th.text_muted,
@@ -1581,9 +1713,11 @@ void Launcher::Impl::game_files(LauncherModel* m, const LauncherTheme& th) {
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec(can_go_on ? th.accent : th.control));
     ImGui::PushStyleColor(ImGuiCol_Text, vec(can_go_on ? th.accent_text : th.text_muted));
     ImGui::PushFont(strong);
+    const bool to_prepare = prepare_mode() && !prepared();
     const bool go_on = ImGui::Button(
-        tr("Continue to local multiplayer  >###continue",
-           "Continuar a multijugador local  >###continue"),
+        to_prepare ? tr("Prepare the game  >###continue", "Preparar el juego  >###continue")
+                   : tr("Continue to local multiplayer  >###continue",
+                        "Continuar a multijugador local  >###continue"),
         ImVec2(width, 46.0f));
     ImGui::PopFont();
     ImGui::PopStyleColor(3);
@@ -1623,6 +1757,277 @@ void Launcher::Impl::game_files(LauncherModel* m, const LauncherTheme& th) {
     } else if (original) {
         notice.clear();
         section = Section::OriginalFiles;
+    }
+}
+
+// ---- preparing the game -----------------------------------------------------------
+
+// Option B: the program holds no game. Its tools make it from the player's ROM; this
+// page shows the steps and how many of the files are compiled.
+void Launcher::Impl::prepare_page(LauncherModel* m, const LauncherTheme& th) {
+    using prepare::Stage;
+    prepare::Progress p;
+    if (job) p = job->progress();
+    if (p.stage == Stage::Failed && p.busy) {   // the lock was taken by another window meanwhile
+        busy_other = true;
+        job.reset();
+        p = prepare::Progress();
+    }
+    const bool running = job && job->running();
+    const bool finished = p.stage == Stage::Done;
+    const bool failed = p.stage == Stage::Failed;
+    const bool cancelled = p.stage == Stage::Cancelled;
+    if (!running) cancel_asked = false;
+    // A state that came about by itself: the keys and the pad follow it.
+    if (p.stage != seen_stage) {
+        if (failed || cancelled) restore = "prepare.retry";
+        seen_stage = p.stage;
+    }
+    // Done: the launcher's own PLAY ends this run; main starts the prepared game.
+    if (finished && !result.handoff && !handoff_failed) {
+        handoff(m);
+    }
+
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+    heading(th, tr("Prepare the game", "Preparar el juego"));
+    ImFont* strong = strong_font ? strong_font : ImGui::GetFont();
+    ImFont* small = small_font ? small_font : ImGui::GetFont();
+    if (busy_other) {
+        ImGui::PushTextWrapPos(0.0f);
+        text(nullptr, th.warn,
+             tr("A preparation is already running in this folder (another Pedestal window). Wait "
+                "for it to finish, or close that window, then press Check again.",
+                "Ya hay una preparación en curso en esta carpeta (otra ventana de Pedestal). "
+                "Espera a que termine, o cierra esa ventana, y pulsa Comprobar de nuevo."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0.0f, 10.0f));
+        focus_before("prepare.again");
+        if (ImGui::Button(tr("Check again###prepare.again", "Comprobar de nuevo###prepare.again"),
+                          ImVec2(260.0f, 46.0f))) {
+            busy_other = prepare::busy(setup.prepare_root);
+            if (!busy_other) {
+                if (prepared()) handoff(m);
+                else restore = "prepare.start";
+            }
+        }
+        return;
+    }
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float width = ImGui::GetContentRegionAvail().x;
+    constexpr float kPad = 16.0f, kButton = 42.0f;
+
+    ImGui::PushTextWrapPos(0.0f);
+    if (!job) {
+        text(nullptr, th.text,
+             tr("Your ROM was accepted. This program does not contain the game: it is made on "
+                "this PC, once, from your own ROM.",
+                "Tu ROM fue aceptada. Este programa no contiene el juego: se crea en este PC, "
+                "una sola vez, a partir de tu propia ROM."));
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        text(nullptr, th.text_muted,
+             tr("The first time can take several minutes (about 2 to 6, depending on the PC) "
+                "and the PC will be busy meanwhile. It needs about 1 GB of free disk space "
+                "while it works and keeps about 200 MB afterwards. Your saves are not touched. "
+                "Next time this step is skipped.",
+                "La primera vez puede tardar varios minutos (de 2 a 6 aproximadamente, según el "
+                "PC) y el PC estará ocupado. Necesita cerca de 1 GB libre mientras trabaja y "
+                "conserva unos 200 MB después. No se tocan tus partidas. La próxima vez se "
+                "omite este paso."));
+        if (!setup.prepare_note.empty()) {
+            ImGui::Dummy(ImVec2(0.0f, 4.0f));
+            text(nullptr, th.warn,
+                 tr("The game prepared earlier cannot be used: it was damaged or does not match this "
+                    "program. It will be made again.",
+                    "El juego preparado antes no se puede usar: estaba dañado o no coincide con este "
+                    "programa. Se creará de nuevo."));
+            text(small, th.text_muted, setup.prepare_note.c_str());
+        }
+    } else if (finished) {
+        text(nullptr, th.good,
+             handoff_failed
+                 ? tr("The game is ready, but it could not be started from here. Close this "
+                      "program and open it again.",
+                      "El juego está listo, pero no pudo iniciarse desde aquí. Cierra este "
+                      "programa y ábrelo de nuevo.")
+                 : tr("The game is ready. Opening local multiplayer...",
+                      "El juego está listo. Abriendo multijugador local..."));
+    } else if (failed) {
+        text(nullptr, th.warn,
+             tr("The preparation stopped. Your saves were not touched. You can try again; what "
+                "was already done is kept.",
+                "La preparación se detuvo. No se tocaron tus partidas. Puedes reintentar; lo "
+                "que ya estaba hecho se conserva."));
+    } else if (cancelled) {
+        text(nullptr, th.text,
+             tr("Preparation cancelled. Your saves were not touched. Trying again continues "
+                "where it left off.",
+                "Preparación cancelada. No se tocaron tus partidas. Al reintentar continúa donde "
+                "se quedó."));
+    } else {
+        text(nullptr, th.text_muted,
+             cancel_asked
+                 ? tr("Cancelling...", "Cancelando...")
+                 : tr("This can take several minutes. Keep this window open and the PC on; the "
+                      "game opens by itself when it is done.",
+                      "Puede tardar varios minutos. Deja esta ventana abierta y el PC encendido; "
+                      "el juego se abre solo al terminar."));
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+
+    const auto primary = [&](const char* name, const char* label, bool enabled) {
+        focus_before(name);
+        ImGui::BeginDisabled(!enabled);
+        ImGui::PushStyleColor(ImGuiCol_Button, vec(th.accent));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec(th.accent));
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(th.accent_text));
+        ImGui::PushFont(strong);
+        const bool hit = ImGui::Button(label, ImVec2(width * 0.62f, 46.0f));
+        ImGui::PopFont();
+        ImGui::PopStyleColor(3);
+        ImGui::EndDisabled();
+        return hit;
+    };
+    if (!job) {
+        if (primary("prepare.start", tr("Prepare the game###prepare.start", "Preparar el juego###prepare.start"),
+                    true)) {
+            start_prepare(m);
+        }
+    }
+    if (!job) ImGui::Dummy(ImVec2(0.0f, 10.0f));
+
+    // ---- the four steps ----
+    const char* labels[4] = {tr("Checking the files", "Comprobando los archivos"),
+                             tr("Translating the ROM", "Traduciendo la ROM"),
+                             tr("Compiling the game", "Compilando el juego"),
+                             tr("Linking and finishing", "Enlazando y terminando")};
+    const auto index_of = [](Stage s) {
+        switch (s) {
+            case Stage::Check: return 0;
+            case Stage::Translate: return 1;
+            case Stage::Compile: return 2;
+            case Stage::Link:
+            case Stage::Finish: return 3;
+            case Stage::Done: return 4;
+            default: return -1;
+        }
+    };
+    int current = index_of(p.stage);
+    if (failed) current = index_of(p.failed_in);
+    if (cancelled || (!job)) current = job ? current : -1;
+    const bool compiling_known = p.total > 0;
+    constexpr float kRow = 34.0f;
+    const float box_h = kRow * 4.0f + kPad * 2.0f + 22.0f + (job ? 4.0f : 0.0f);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const ImVec2 end(at.x + width, at.y + box_h);
+    draw->AddRectFilled(at, end, u32(th.panel), th.radius_sm);
+    draw->AddRect(at, end, u32(failed ? th.warn : th.border), th.radius_sm, 0, 1.5f);
+    for (int i = 0; i < 4; ++i) {
+        const float y = at.y + kPad + kRow * static_cast<float>(i);
+        const ImVec2 c(at.x + kPad + 11.0f, y + kRow * 0.5f);
+        const bool done_i = finished || (current > i);
+        const bool active_i = !done_i && current == i && !cancelled;
+        const bool bad_i = failed && current == i;
+        if (done_i) {
+            draw->AddCircleFilled(c, 11.0f, u32(th.good));
+            const ImVec2 tick[3] = {ImVec2(c.x - 5.0f, c.y), ImVec2(c.x - 1.5f, c.y + 4.0f),
+                                    ImVec2(c.x + 5.5f, c.y - 4.0f)};
+            draw->AddPolyline(tick, 3, u32(th.panel), 0, 3.0f);
+        } else if (bad_i) {
+            draw->AddCircleFilled(c, 11.0f, u32(th.warn));
+            draw->AddRectFilled(ImVec2(c.x - 1.5f, c.y - 6.5f), ImVec2(c.x + 1.5f, c.y + 1.5f),
+                                u32(th.panel));
+            draw->AddRectFilled(ImVec2(c.x - 1.5f, c.y + 3.5f), ImVec2(c.x + 1.5f, c.y + 6.5f),
+                                u32(th.panel));
+        } else if (active_i) {
+            draw->AddCircle(c, 10.0f, u32(th.accent), 0, 3.0f);
+            draw->AddCircleFilled(c, 4.0f, u32(th.accent));
+        } else {
+            draw->AddCircle(c, 10.0f, u32(th.border), 0, 2.0f);
+        }
+        ImFont* font = active_i || bad_i ? strong : ImGui::GetFont();
+        const LngColor& tint = bad_i ? th.warn : (done_i || active_i) ? th.text : th.text_muted;
+        draw->AddText(font, font->FontSize, ImVec2(at.x + kPad + 34.0f, c.y - font->FontSize * 0.5f),
+                      u32(tint), labels[i]);
+        if (i == 2 && (active_i || done_i || (bad_i && compiling_known))) {
+            char count[64];
+            std::snprintf(count, sizeof(count),
+                          compiling_known ? tr("%d of %d files", "%d de %d archivos")
+                                          : tr("%d files", "%d archivos"),
+                          done_i && compiling_known ? p.total : p.done, p.total);
+            const ImVec2 size = strong->CalcTextSizeA(strong->FontSize, FLT_MAX, 0.0f, count);
+            draw->AddText(strong, strong->FontSize,
+                          ImVec2(end.x - kPad - size.x, c.y - strong->FontSize * 0.5f),
+                          u32(th.text), count);
+        }
+    }
+    // The bar: a share of the whole job, the compiling step being nearly all of it.
+    float fraction = 0.0f;
+    switch (p.stage) {
+        case Stage::Translate: fraction = 0.04f; break;
+        case Stage::Compile:
+            fraction = 0.08f + 0.84f * (p.total > 0 ? static_cast<float>(p.done) / p.total : 0.0f);
+            break;
+        case Stage::Link: fraction = 0.94f; break;
+        case Stage::Finish: fraction = 0.98f; break;
+        case Stage::Done: fraction = 1.0f; break;
+        default:
+            if ((failed || cancelled) && p.total > 0)
+                fraction = 0.08f + 0.84f * static_cast<float>(p.done) / p.total;
+            break;
+    }
+    {
+        const float y = end.y - kPad - 8.0f;
+        const ImVec2 a(at.x + kPad, y), b(end.x - kPad, y + 10.0f);
+        draw->AddRectFilled(a, b, u32(th.control), 5.0f);
+        if (fraction > 0.0f) {
+            draw->AddRectFilled(a, ImVec2(a.x + (b.x - a.x) * std::min(fraction, 1.0f), b.y),
+                                u32(failed ? th.warn : th.accent), 5.0f);
+        }
+    }
+    ImGui::Dummy(ImVec2(width, box_h));
+
+    if (job && (running || finished)) {
+        const int sec = static_cast<int>(p.seconds);
+        char elapsed[64];
+        std::snprintf(elapsed, sizeof(elapsed), tr("Time elapsed: %d:%02d", "Tiempo transcurrido: %d:%02d"),
+                      sec / 60, sec % 60);
+        text(small, th.text_muted, elapsed);
+    }
+    if (failed) {
+        // The tool's own words (English) in the log and in "Copy details"; the page
+        // shows the first lines.
+        std::string shown = p.error;
+        if (shown.size() > 420) shown = shown.substr(0, 420) + "...";
+        ImGui::PushTextWrapPos(0.0f);
+        text(small, th.warn, shown.c_str());
+        text(small, th.text_muted,
+             tr("Details: preparar.log next to the program.",
+                "Detalles: preparar.log junto al programa."));
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+
+    // ---- the buttons ----
+    if (running) {
+        focus_before("prepare.cancel");
+        ImGui::BeginDisabled(cancel_asked);
+        if (ImGui::Button(tr("Cancel###prepare.cancel", "Cancelar###prepare.cancel"), ImVec2(190.0f, kButton))) {
+            cancel_asked = true;
+            job->cancel();
+        }
+        ImGui::EndDisabled();
+    } else if (failed || cancelled) {
+        if (primary("prepare.retry", tr("Try again###prepare.retry", "Reintentar###prepare.retry"), true)) {
+            start_prepare(m);
+        }
+        if (failed) {
+            ImGui::SameLine(0.0f, 10.0f);
+            if (ImGui::Button(tr("Copy details###prepare.copy", "Copiar datos###prepare.copy"),
+                              ImVec2(190.0f, 46.0f))) {
+                ImGui::SetClipboardText(p.error.c_str());
+            }
+        }
     }
 }
 

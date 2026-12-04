@@ -3076,3 +3076,58 @@ repositorio).
 **Sin comprobar:** una persona con esta compilación; mandos físicos; el selector
 manejado con teclas o mando (solo clics); desenchufar un mando (la pose ya no lee los
 dispositivos); otras escalas de pantalla; Linux. Sin revisión independiente.
+
+### Preparar el juego con la ROM del jugador, dentro de Sala (3 dic 2026, prototipo de la opción B)
+
+El paquete de la opción B **no incluye el juego**: `Pedestal.exe` es el launcher sin código generado
+(`src/fs_launcher_only.cpp`: `launcher_only()` devuelve true y una tabla de despacho vacía sustituye a
+la generada), más herramientas portables (`herramientas/`: `gba_recompile.exe`, un MinGW GCC recortado,
+`ninja`) y objetos/bibliotecas hechos de antemano (`previo/`, con `previo/enlace.txt` que nombra lo que
+enlaza el programa). El juego, `FourSwordsRecomp.exe`, enlaza los mismos objetos más `src/fs_full_build.cpp`
+(`launcher_only()` falso) y el código generado.
+
+Recorrido: Inicio → Multijugador local → Archivos del juego (el selector normal de ROM) → al aceptar la ROM,
+**Preparar el juego** (`Section::Prepare` en `src/fs_sala.cpp`). `prepare::Job` (`src/fs_prepare.*`) corre en un
+hilo: comprueba archivos y espacio libre (1 GB) → traduce (`gba_recompile`) → compila los archivos generados con
+`ninja` (las líneas `[k/N]` dan «n de 34 archivos»; trabajos = núcleos, uno por cada 2,5 GB de RAM) → enlaza en
+`FourSwordsRecomp.exe.parcial` → renombra, limpia `generated/` y `obj/` y escribe **`preparado.txt` el último**
+(SHA-1 de la ROM, identificador de la compilación, tamaño del ejecutable). Cada herramienta corre en su propio
+objeto de trabajo de Windows, así que Cancelar termina todo el árbol; un reintento conserva una traducción
+terminada (`generated/.listo`) y deja que `ninja` continúe. El programa se acepta como listo solo si existe la
+marca, coincide con la ROM y esta compilación, y el ejecutable tiene el tamaño anotado **y la huella anotada**
+(`exe_hash`, un hash de 64 bits de todo el archivo: detecta una copia dañada o sustituida del mismo tamaño, no una
+falsificación deliberada; leer 111 MB en cada apertura no se cronometró); una preparación sin terminar no debe dejar
+marca nunca (la marca se borra al empezar un trabajo; si no se puede borrar, el trabajo falla). Una marca que no
+coincide hace que la página Preparar diga por qué («dañado o sustituido») y prepare de nuevo; borrar `preparado.txt`
+lo fuerza. La carpeta de partidas no se toca.
+
+Relevo: al terminar el trabajo el launcher pide su PLAY normal, `main()` ve `Result::handoff`, arranca
+`FourSwordsRecomp.exe --open-local` y sale; `--open-local` abre Multijugador local en los primeros fotogramas en
+que la ROM recordada es aceptada (sin segundo Inicio ni segunda elección de ROM). Las aperturas siguientes de
+`Pedestal.exe` comprueban la marca antes de abrir ventana y arrancan el juego al instante. Mientras prepara,
+Volver, Esc y las pestañas se ignoran; solo Cancelar sale (leído del código; no ejercitado en las pruebas).
+
+Una preparación por carpeta: un trabajo sostiene `preparar.lock` (abierto sin compartir, se borra al cerrarse, así
+que un fallo no deja nada rancio). Un segundo `Pedestal.exe` en la misma carpeta muestra «Ya hay una preparación en
+curso en esta carpeta» con *Comprobar de nuevo* y no toca la carpeta. Cerrar la ventana mientras prepara termina
+las herramientas con ella (objetos de trabajo) y no toca las partidas; la siguiente apertura muestra Preparar y continúa.
+
+El juego en línea no es accesible desde `Pedestal.exe`: la tarjeta Netplay muestra «Muy pronto» (`kOnlineOffered`,
+`src/fs_modes.h`), las vistas de netplay redirigen al Inicio, el botón En línea de la pantalla de partidas está
+desactivado y `main()` rechaza cualquier opción `--netplay-*` en el programa solo-launcher (código de salida 2).
+
+Las rutas con caracteres no ASCII necesitan el manifiesto UTF-8 de recomp-ui (`recomp-ui/windows/recomp_utf8.manifest`,
+que CMake incrusta). La línea de enlace propia del paquete (`tools/package_pedestal.sh` y el enlace del jugador mediante
+`previo/enlace.txt`) lo había dejado fuera: una carpeta como «Prueba de Jesús» abortaba al arrancar con
+`std::filesystem ... Illegal byte sequence`; el script ahora lo compila con `windres` en `previo/obj/manifest.obj`, y
+`main()` halla su propia carpeta solo con `GetModuleFileNameW`.
+
+El paquete se reproduce desde el repositorio con `tools/package_pedestal.sh <build> <generated> <salida>` (textos y
+licencias en `packaging/pedestal/`; la carpeta generated solo se lee para saber qué cabeceras de MinGW necesita el
+compilador, y nada derivado de la ROM entra en el ZIP). Las piezas de GCC/binutils/MinGW-w64 vienen sin cambios de los
+paquetes de MSYS2; sus textos de licencia están en `licenses/tools-msys2/`; **esos textos y las condiciones de
+redistribución no los ha revisado un abogado ni se han vuelto a comprobar** (véase PROGRESS).
+
+Comprobado el 3 dic 2026: véase `PROGRESS.md` (misma fecha), que lista lo comprobado y lo no comprobado. Abierto: una persona ante el diálogo nativo, un
+Windows limpio, PC lentos, disco lleno y carpetas de solo lectura. Estado: prototipo sin
+publicar; el ZIP y sus carpetas de prueba están en `local/limpia/protoB/` (fuera del repositorio).

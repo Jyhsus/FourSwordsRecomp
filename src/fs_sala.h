@@ -26,6 +26,18 @@ struct Setup {
     std::string rom_sha1;            // of the ROM the Game files page asks for
     // The .sav run_game() will use with this ROM.
     std::function<std::filesystem::path(const std::string& rom)> save_path;
+    // Option B (the launcher-only program): the folder where the game is prepared and
+    // this program's build; empty folder = the game is here and nothing is prepared.
+    std::filesystem::path prepare_root;
+    std::string build;
+    // --open-local: go on to Local play at once with the remembered ROM.
+    bool open_local = false;
+    // The prepared game did not start: offer the preparation again.
+    bool ignore_marker = false;
+    // Another Pedestal window is preparing in this folder (its lock is taken).
+    bool busy = false;
+    // Why the game prepared earlier cannot be used (English, from prepare::is_ready); "" if none.
+    std::string prepare_note;
 };
 
 enum class Pick {
@@ -39,6 +51,7 @@ struct Result {
     int slot = -1;
     LocalPlan local;
     bool shown = false;   // the launcher's window ran with these pages
+    bool handoff = false; // the game was prepared: start it (option B)
 };
 
 // Registers the pages with the launcher for as long as the object lives.

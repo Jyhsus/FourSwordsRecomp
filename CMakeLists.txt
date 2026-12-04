@@ -161,6 +161,7 @@ target_link_libraries(fsr_game PRIVATE
 add_executable(FourSwordsRecomp
     src/main.cpp
     src/fs_sysinfo.cpp
+    src/fs_full_build.cpp
     $<TARGET_OBJECTS:fsr_game>)
 
 # Keep the big generated shards cheap to compile.
@@ -251,7 +252,7 @@ if(GBAGAME_RECOMP_UI)
     add_library(game_launcher_ui STATIC src/game_launcher_boot.cpp src/fs_slots_ui.cpp
         src/fs_sala.cpp src/fs_controls.cpp src/fs_motion.cpp src/fs_ui_prefs.cpp src/fs_volume.cpp
         src/fs_link_sprites.cpp src/fs_link_portraits.cpp src/fs_activity.cpp
-        src/fs_gl_notice.cpp)
+        src/fs_gl_notice.cpp src/fs_prepare.cpp)
     target_include_directories(game_launcher_ui PRIVATE
         "${GBARECOMP_ROOT}/src/runtime" "${GBARECOMP_ROOT}/src/gba" src)
     target_compile_definitions(game_launcher_ui PRIVATE GBARECOMP_ENABLE_MODS=1)
@@ -282,6 +283,10 @@ if(BUILD_TESTING)
     add_executable(fs_layout_test tests/fs_layout_test.cpp)
     target_include_directories(fs_layout_test PRIVATE src)
     add_test(NAME fs_layout COMMAND fs_layout_test)
+    # Option-B preparation (pure parts): ctest --test-dir build -R fs_prepare
+    add_executable(fs_prepare_test tests/fs_prepare_test.cpp src/fs_prepare.cpp src/fs_full_build.cpp)
+    target_include_directories(fs_prepare_test PRIVATE src)
+    add_test(NAME fs_prepare COMMAND fs_prepare_test)
     # Local page settings file: ctest --test-dir build -R fs_prefs
     add_executable(fs_prefs_test tests/fs_prefs_test.cpp src/fs_prefs.cpp)
     target_include_directories(fs_prefs_test PRIVATE src)
@@ -330,6 +335,7 @@ endif()
 #   ninja -C build FourSwordsLinkProbe
 add_executable(FourSwordsLinkProbe EXCLUDE_FROM_ALL
     tools/link_probe.cpp
+    src/fs_full_build.cpp
     $<TARGET_OBJECTS:fsr_game>)
 target_include_directories(FourSwordsLinkProbe PRIVATE
     src

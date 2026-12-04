@@ -1,0 +1,80 @@
+FourSwordsRecomp - Pedestal alpha (Windows 64-bit) - option B prototype, not published
+Noncommercial use only (PolyForm Noncommercial 1.0.0). Full licence texts and credits: "licenses" folder.
+
+OPEN THIS:  Pedestal.exe      (double-click it; nothing else has to be installed)
+
+This package contains NO game. The game is made on YOUR PC, once, from your own copy of the
+USA cartridge ROM of "The Legend of Zelda: A Link to the Past & Four Swords" (code AZLE, an
+unzipped .gba file, SHA-1 a272055abbbf6c26b0cd54c87395d01699589161). No BIOS file is needed:
+a freely licensed replacement BIOS is built into the program. Never share your ROM or your
+saves.
+
+FIRST START
+ 1. Extract the whole ZIP to an empty folder you can write to (not "Program Files", not a
+    read-only drive). Spaces in the folder name are fine. Keep all the files together. You
+    need about 1 GB free while the game is made (about 200 MB stay afterwards).
+ 2. Double-click Pedestal.exe. (Windows may warn that the program is unsigned: this alpha
+    is not code-signed.)
+ 3. Home -> "Local play". "Game files" opens: press "Choose ROM...", pick your .gba file.
+    Once it is accepted the same window shows "Prepare the game": press it. The first time
+    takes several minutes (about 2 to 6): the window shows the step and how many files of
+    the game are done ("n of 34 files"). Keep the window open and the PC on. "Cancel"
+    stops it; "Try again" continues where it left off. When it ends, the game opens by
+    itself on the Local page, with your ROM already chosen: pick the players (2-4), each
+    player's save file and a controller or the keyboard, and press "Start": you reach the
+    Four Swords lobby (the "link room").
+ 4. Next times: open Pedestal.exe again. The game is already made, so it opens at once
+    (the step is skipped). You may also open FourSwordsRecomp.exe, which is the game itself
+    once it exists. If the ROM was moved, "Game files" asks for it again.
+ The ROM is not copied or changed; the program remembers where it is in rom.cfg (next to
+ the programs).
+
+IF PREPARING FAILS
+ Nothing of your saves is touched. "Try again" retries; "Copy details" copies the reason.
+ The folder keeps preparar.log and preparar-*.log (what each tool said): they contain paths
+ of your PC, so look inside before sending them to anyone. If the program was not finished
+ it is never accepted as ready: Pedestal.exe prepares it again.
+
+TWO WINDOWS, A CLOSED WINDOW, A DAMAGED GAME
+ Only one preparation can run in a folder. If you open Pedestal.exe again while one is
+ running, the new window says "A preparation is already running in this folder": wait, or
+ close that window, then press "Check again".
+ If you close the window while it is preparing, the tools stop with it and your saves are
+ untouched; open Pedestal.exe again and press "Prepare the game": it continues.
+ If the prepared FourSwordsRecomp.exe is damaged or was replaced, Pedestal.exe notices (it
+ checks the file against preparado.txt), says so on the "Prepare the game" page and makes it
+ again. You can force that yourself by deleting preparado.txt.
+
+SOUND
+ A new installation starts at 50% volume. During play press Esc, then Game, then "Game
+ volume": Enter (or A on a pad) starts adjusting, Left and Right change it, Esc or B
+ finishes; with the mouse, press or drag on the bar. It is the same volume as Settings in
+ the launcher, kept in config.ini.
+
+WHERE THE SAVES ARE (important)
+ All four files are kept INSIDE the program's folder, in the "saves" folder (made the
+ first time it is needed):
+     saves\four_swords_usa.sav          files 1, 2 and 3 (the cartridge's own save)
+     saves\four_swords_usa.file4.sav    file 4 (the fourth file this program offers)
+ Your ROM's folder is not used for saves. If you start the game with  --save-path FILE.sav
+ it uses FILE.sav and FILE.file4.sav instead. If the saves folder cannot be written to, the
+ Local page says so and "Start" stays disabled: move the whole folder to a place you can
+ write to.
+
+HOW TO BACK UP THE FOUR SAVES
+ 1. Close the program completely.
+ 2. Copy the whole "saves" folder to a safe place (it holds both files and any
+    "*.before-repair*.sav").
+ 3. To restore: close the program and copy the saved files back into "saves".
+
+OTHER FILES NEXT TO THE PROGRAMS (created when you run them; safe to delete, except
+FourSwordsRecomp.exe and preparado.txt, which are the prepared game: deleting either
+makes Pedestal.exe prepare it again)
+ rom.cfg (where your ROM is), fsr_local_settings.ini and fsr_launcher_ui.ini (your
+ choices), config.ini, keybinds.ini, launcher-window.ini, mods\, sessions\ and
+ fsr_local_last.* (a log of each local session). rom.cfg contains your ROM's path and the
+ logs contain paths of your PC: do not send them without looking inside.
+
+Inside this package: docs\ (README, PLAYTEST), licenses\, herramientas\ (the tools that make
+the game: the ROM translator and a trimmed MinGW GCC with ninja) and previo\ (parts built
+in advance). Alpha: expect rough edges.

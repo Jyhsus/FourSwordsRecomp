@@ -2873,3 +2873,54 @@ the seats without a device. Evidence:
 **Not checked:** a person on this build; physical controllers; the selector used by
 keys or a pad (clicks only); unplugging a controller (the pose no longer reads the
 devices); other display scales; Linux. No independent review.
+
+### Preparing the game from the player's ROM, inside Sala (3 Dec 2026, option B prototype)
+
+The package of option B holds **no game**: `Pedestal.exe` is the launcher without generated
+code (`src/fs_launcher_only.cpp`: `launcher_only()` returns true and an empty dispatch table stands in
+for the generated one), plus portable tools (`herramientas/`: `gba_recompile.exe`, a trimmed MinGW GCC,
+`ninja`) and objects/libraries built in advance (`previo/`, with `previo/enlace.txt` naming what the
+program links). The game, `FourSwordsRecomp.exe`, links the same objects plus `src/fs_full_build.cpp`
+(`launcher_only()` false) and the generated code.
+
+Flow: Home → Local play → Game files (the normal ROM picker) → once the ROM is accepted, **Prepare the
+game** (`Section::Prepare` in `src/fs_sala.cpp`). `prepare::Job` (`src/fs_prepare.*`) runs on a thread:
+check files and free space (1 GB) → translate (`gba_recompile`) → compile the generated files with `ninja`
+(status lines `[k/N]` give "n of 34 files"; jobs = cores, one per 2.5 GB of RAM) → link into
+`FourSwordsRecomp.exe.parcial` → rename, clean `generated/` and `obj/`, write **`preparado.txt` last**
+(ROM SHA-1, build id, executable size). Each tool runs in its own Windows job object so Cancel ends
+the whole tree; a retry keeps a finished translation (`generated/.listo`) and lets `ninja` resume. The
+program is accepted as ready only if the marker exists, matches the ROM and this build, and the
+executable has the recorded size **and the recorded digest** (`exe_hash`, a 64-bit hash of the whole file: it catches a damaged or replaced copy of the same size, not a deliberate forgery; reading 111 MB at each opening was not timed); a preparation that did not finish is meant never to leave a marker (the marker is deleted when a job starts; if it cannot be deleted the job fails). A marker that does not match makes the Prepare page say why ("damaged or replaced") and prepare again; deleting `preparado.txt` forces it. The saves
+folder is never touched.
+
+Hand-off: when the job ends the launcher asks for its normal PLAY, `main()` sees `Result::handoff`, starts
+`FourSwordsRecomp.exe --open-local` and exits; `--open-local` opens Local play on the first frames in
+which the remembered ROM is accepted (no second Home, no second ROM pick). Later openings of
+`Pedestal.exe` check the marker before any window and start the game at once. While preparing, Back,
+Esc and the tabs are ignored; only Cancel leaves (read from the code; not exercised in the tests).
+
+One preparation per folder: a job holds `preparar.lock` (opened with no sharing, deleted when closed, so a
+crash leaves nothing stale). A second `Pedestal.exe` in the same folder shows "A preparation is already running
+in this folder" with *Check again* and does not touch the folder. Closing the window while preparing ends the
+tools with it (job objects) and leaves the saves alone; the next opening shows Prepare and continues.
+
+Online play is not reachable from `Pedestal.exe`: the Netplay card shows "Coming Soon" (`kOnlineOffered`,
+`src/fs_modes.h`), the netplay views redirect to the Home page, the file screen's Online button is disabled,
+and `main()` refuses any `--netplay-*` flag in the launcher-only program (exit code 2).
+
+Paths with non-ASCII characters need the UTF-8 manifest of recomp-ui (`recomp-ui/windows/recomp_utf8.manifest`,
+which CMake embeds). The package's own link line (`tools/package_pedestal.sh`, and the player's link through
+`previo/enlace.txt`) had left it out: a folder such as "Prueba de Jesús" aborted at start with
+`std::filesystem ... Illegal byte sequence`; the script now compiles it with `windres` into
+`previo/obj/manifest.obj`, and `main()` finds its own folder with `GetModuleFileNameW` only.
+
+The package is reproduced from the repository with `tools/package_pedestal.sh <build> <generated> <out>`
+(texts and licences in `packaging/pedestal/`; the generated folder is only read to find which MinGW headers
+the compiler needs, and nothing derived from the ROM enters the ZIP). The GCC/binutils/MinGW-w64 pieces come
+unchanged from the MSYS2 packages; their licence texts are in `licenses/tools-msys2/`; **those licence texts
+and the redistribution terms were not reviewed by a lawyer or re-checked** (see PROGRESS).
+
+Verified 3 Dec 2026: see `PROGRESS.md` (same date), which lists what was and was not checked. Open: a person at the native dialog, a clean Windows,
+slow PCs, disk-full and read-only folders. Authority: this is a prototype, not
+published; the ZIP and its test folders live in `local/limpia/protoB/` (not in the repository).

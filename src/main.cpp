@@ -46,6 +46,7 @@
 #include "asset_picker.h"
 #include "fs_modes.h"
 #include "fs_prefs.h"
+#include "fs_prepare.h"
 #include "fs_gl_notice.h"
 #include "fs_sala.h"
 #include "fs_slots_ui.h"
@@ -163,6 +164,22 @@ std::string take_value_argument(std::vector<std::string>& args, const char* flag
     return "";
 }
 
+// Removes a bare "--flag" from args; true when it was there.
+bool take_flag(std::vector<std::string>& args, const char* flag) {
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == flag) {
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+    }
+    return false;
+}
+
+// This program's own build, as the preparation marker names it.
+std::string build_id() {
+    return std::string("v") + FSR_VERSION + " " + FSR_GIT_COMMIT + (FSR_GIT_DIRTY ? "+" : "");
+}
+
 // Same cases in which the launcher seam stays out of the way (headless and
 // scripted runs); the file screen is part of the launcher, so it does too.
 bool interactive(const std::vector<std::string>& args) {
@@ -235,6 +252,49 @@ int main(int argc, char** argv) {
 
     gbarecomp::RunOptions opts;
     std::vector<std::string> args(argv, argv + argc);
+
+#if defined(GBAGAME_RECOMP_UI)
+    // Option B (docs/DESIGN.md section 12): "Pedestal.exe" holds the launcher only. A
+    // game already prepared for this build starts at once; otherwise the launcher's
+    // Prepare page makes it from the player's ROM.
+    const bool open_local = take_flag(args, "--open-local");
+    const std::filesystem::path root = program_folder(argv[0]);
+    bool marker_failed = false;
+    bool other_running = false;
+    std::string marker_note;
+    if (fsr::prepare::launcher_only()) {
+        std::string why;
+        // Online play is not offered in this alpha ("Coming Soon", fs_modes.h), and this program has no
+        // game to run it with: refuse the netplay flags as well, so no way in is left.
+        for (const std::string& a : args) {
+            if (a.rfind("--netplay-", 0) == 0) {
+                std::fprintf(stderr, "Online play is coming soon; this program only prepares the game.\n");
+                return 2;
+            }
+        }
+        const std::string build = build_id();
+        if (interactive(args) && fsr::prepare::is_ready(root, kRomSha1, build, &why)) {
+            std::vector<std::string> rest(args.begin() + 1, args.end());
+            std::string error;
+            if (fsr::prepare::start_prepared(root, rest, &error)) return 0;
+            std::fprintf(stderr, "[fsr] the prepared game did not start: %s\n", error.c_str());
+            marker_failed = true;
+        } else if (!interactive(args)) {
+            std::fprintf(stderr, "This program only prepares the game; open it without options.\n");
+            return 2;
+        } else {
+            std::error_code exists_error;
+            other_running = fsr::prepare::busy(root);
+            // A record or a program that is there but cannot be used: the page says why.
+            if (!other_running && (std::filesystem::exists(root / fsr::prepare::kMarkerName, exists_error) ||
+                                   std::filesystem::exists(root / fsr::prepare::kProgramName, exists_error))) {
+                marker_note = why;
+            }
+            std::fprintf(stderr, "[fsr] game not prepared yet (%s)%s\n", why.c_str(),
+                         other_running ? "; another preparation is running here" : "");
+        }
+    }
+#endif
 
     // Section 8.1: start a cartridge file slot without "CHOOSE A FILE".
     const int slot = take_slot_argument(args);
@@ -319,6 +379,10 @@ int main(int argc, char** argv) {
     opts.launcher_save_path = kDefaultSave;
 
 #if defined(GBAGAME_RECOMP_UI)
+    if (fsr::prepare::launcher_only() && (local.players || !interactive(args))) {
+        std::fprintf(stderr, "This program only prepares the game; open it without options.\n");
+        return 2;
+    }
     if (local.players) {
         // run_game() checks the assets, then hands them to the local runner.
         gbarecomp::RunOptions local_opts = opts;
@@ -335,9 +399,8 @@ int main(int argc, char** argv) {
     // The Local page's choices: the defaults, then the file kept next to the
     // executable (fs_prefs.h), then the command line's own flags. --local
     // above never gets here, and scripted runs leave the file alone.
-    std::error_code path_error;
     const std::filesystem::path prefs_file =
-        std::filesystem::absolute(argv[0], path_error).parent_path() / fsr::prefs::kFileName;
+        program_folder(argv[0]) / fsr::prefs::kFileName;
     fsr::LocalPlan last_local;
     if (from_launcher) fsr::prefs::load(prefs_file, last_local);
     // The game volume (config.ini, shared with the pause menu): a new installation
@@ -370,6 +433,14 @@ int main(int argc, char** argv) {
                 setup.local = last_local;
                 setup.fixed_slot = slot;
                 setup.rom_sha1 = kRomSha1;
+                setup.open_local = open_local;
+                setup.ignore_marker = marker_failed;
+                setup.busy = other_running;
+                setup.prepare_note = marker_note;
+                if (fsr::prepare::launcher_only()) {
+                    setup.prepare_root = root;
+                    setup.build = build_id();
+                }
                 setup.save_path = [run_args](const std::string& rom) {
                     std::vector<std::string> with_rom = run_args;
                     if (!rom.empty()) with_rom.insert(with_rom.end(), {"--rom", rom});
@@ -382,6 +453,19 @@ int main(int argc, char** argv) {
                 return fsr::sala::opengl_failed() ? fsr::kExitNoOpenGL : 0;
             }
             if (pages) chosen = pages->result();
+        }
+        if (fsr::prepare::launcher_only()) {
+            // The launcher-only program has no game to run: after a preparation it
+            // starts the one it made, on Local, with the ROM the launcher remembered.
+            std::string error;
+            if (chosen.handoff &&
+                fsr::prepare::start_prepared(root, {"--open-local"}, &error)) {
+                std::fprintf(stderr, "[fsr] prepared game started with --open-local\n");
+                return 0;
+            }
+            std::fprintf(stderr, "[fsr] %s\n", chosen.handoff ? error.c_str()
+                                                              : "no game to start in this program");
+            return 2;
         }
         if (from_launcher && !(opts.netplay && opts.netplay->enabled)) {
             fsr::SlotScreen screen;

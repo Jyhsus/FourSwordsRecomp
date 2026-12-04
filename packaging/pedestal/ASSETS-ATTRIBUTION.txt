@@ -1,0 +1,39 @@
+Credits for the fonts and pictures in assets\ / Creditos de las fuentes e imagenes de assets\
+=============================================================================================
+These files are used by the launcher's interface. They are distributed unmodified by this
+program (the fonts are merged in memory into one UI font when it runs). Full licence texts are
+in this folder.
+
+assets\fonts\LatoLatin-Regular.ttf, LatoLatin-Bold.ttf
+    Lato 2.015, Latin subset.
+    Copyright (c) 2010-2015, Lukasz Dziedzic (dziedzic@typoland.com), with Reserved Font Name "Lato".
+    Licence: SIL Open Font License 1.1 -> font-Lato-OFL-1.1.txt
+    The files match lato-regular.ttf and lato-bold.ttf of the LatoLatin webfont package
+    (https://github.com/hakger/latolatin-webfont, commit 4a7162e18a6a01f2ce87dec05c4e4605d8167eb6),
+    as recorded in upstream-fonts-NOTICE.md.
+
+assets\fonts\NotoSansSymbols2-Regular.ttf
+    Noto Sans Symbols 2. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols).
+    Licence: SIL Open Font License 1.1 -> font-NotoSansSymbols2-OFL-1.1.txt
+
+assets\fonts\OpenMoji-black-glyf.ttf
+    OpenMoji - the open-source emoji and icon project (https://openmoji.org).
+    Copyright (c) OpenMoji Project.
+    Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+    -> font-OpenMoji-CC-BY-SA-4.0.txt (the full legal code).
+    Used as an emoji fallback; the file is not changed. The licence of this font applies to it
+    and to any adapted version of it, not to the rest of the program.
+
+assets\img\flags.png
+    A 26x26 sprite sheet of country flags rendered from Noto Color Emoji.
+    Copyright 2013 Google LLC; the Noto Project Authors.
+    Licence: SIL Open Font License 1.1 -> flags.png-NotoColorEmoji-OFL-1.1.txt
+    (upstream-images-NOTICE.md records how the sheet was made).
+
+assets\img\brand_mark.tga, pad_gba.tga, verdict_ok.tga, verdict_warn.tga, verdict_bad.tga,
+verdict_none.tga
+    Pictures of the recomp-ui launcher (https://github.com/mstan/recomp-ui). The repository they
+    come from does not record a separate author or licence for them, so they are credited to
+    recomp-ui and covered by its licence: MIT, Copyright (c) 2026 Matthew Stanley
+    -> recomp-ui-MIT.txt. (Not confirmed with the author: if they came from somewhere else this
+    notice needs correcting before this package is published.)

@@ -1,0 +1,81 @@
+FourSwordsRecomp - alfa de Pedestal (Windows 64 bits) - prototipo de la opcion B, sin publicar
+Solo uso no comercial (PolyForm Noncommercial 1.0.0). Textos completos de licencia y creditos: carpeta "licenses".
+
+ABRE ESTE:  Pedestal.exe      (doble clic; no hay que instalar nada mas)
+
+Este paquete NO incluye el juego. El juego se crea en TU PC, una sola vez, a partir de tu
+propia copia de la ROM USA de "The Legend of Zelda: A Link to the Past & Four Swords"
+(codigo AZLE, un .gba sin comprimir, SHA-1 a272055abbbf6c26b0cd54c87395d01699589161). No
+hace falta ningun archivo de BIOS: el programa lleva integrada una BIOS de sustitucion con
+licencia libre. No compartas nunca tu ROM ni tus partidas.
+
+PRIMER ARRANQUE
+ 1. Extrae todo el ZIP en una carpeta vacia donde puedas escribir (no "Archivos de
+    programa", ni una unidad de solo lectura). Los espacios en el nombre de la carpeta no
+    importan. Deja todos los archivos juntos. Hace falta cerca de 1 GB libre mientras se
+    crea el juego (despues quedan unos 200 MB).
+ 2. Haz doble clic en Pedestal.exe. (Windows puede avisar de que el programa no esta
+    firmado: esta alfa no lo esta.)
+ 3. Inicio -> "Multijugador local". Se abre "Archivos del juego": pulsa "Elegir ROM...",
+    elige tu archivo .gba. Cuando la acepta, la misma ventana muestra "Preparar el juego":
+    pulsalo. La primera vez tarda varios minutos (de 2 a 6 aproximadamente): la ventana
+    muestra el paso y cuantos archivos del juego van hechos ("n de 34 archivos"). Deja la
+    ventana abierta y el PC encendido. "Cancelar" lo detiene; "Reintentar" continua donde
+    se quedo. Al terminar, el juego se abre solo en la pagina Local, con tu ROM ya elegida:
+    elige los jugadores (2-4), la partida de cada uno y un mando o el teclado, y pulsa
+    "Empezar": llegas a la sala de Four Swords (la "sala de enlace").
+ 4. Las veces siguientes: abre de nuevo Pedestal.exe. El juego ya esta hecho, asi que se
+    abre en el acto (el paso se omite). Tambien puedes abrir FourSwordsRecomp.exe, que es el
+    juego mismo una vez que existe. Si moviste la ROM, "Archivos del juego" la pide de nuevo.
+ La ROM no se copia ni se modifica; el programa recuerda donde esta en rom.cfg (junto a los
+ programas).
+
+SI LA PREPARACION FALLA
+ Tus partidas no se tocan. "Reintentar" lo intenta de nuevo; "Copiar datos" copia el motivo.
+ La carpeta conserva preparar.log y preparar-*.log (lo que dijo cada herramienta): contienen
+ rutas de tu PC, miralos antes de enviarlos. Un programa sin terminar nunca se da por listo:
+ Pedestal.exe lo prepara de nuevo.
+
+DOS VENTANAS, UNA VENTANA CERRADA, UN JUEGO DANADO
+ En una carpeta solo puede correr una preparacion. Si abres Pedestal.exe otra vez mientras
+ hay una en marcha, la ventana nueva dice "Ya hay una preparacion en curso en esta carpeta":
+ espera, o cierra esa ventana, y pulsa "Comprobar de nuevo".
+ Si cierras la ventana mientras prepara, las herramientas se detienen con ella y tus
+ partidas no se tocan; abre Pedestal.exe otra vez y pulsa "Preparar el juego": continua.
+ Si el FourSwordsRecomp.exe preparado esta danado o fue sustituido, Pedestal.exe lo nota
+ (lo comprueba contra preparado.txt), lo dice en la pagina "Preparar el juego" y lo crea de
+ nuevo. Puedes forzarlo borrando preparado.txt.
+
+SONIDO
+ Una instalacion nueva empieza al 50 % de volumen. Durante la partida pulsa Esc, luego
+ Partida y "Volumen del juego": Intro (o A en un mando) empieza a ajustar, Izquierda y
+ Derecha lo cambian, Esc o B terminan; con el raton, pulsa o arrastra sobre la barra. Es el
+ mismo volumen que Ajustes en el launcher, se guarda en config.ini.
+
+DONDE ESTAN LAS PARTIDAS (importante)
+ Las cuatro partidas se guardan DENTRO de la carpeta del programa, en la carpeta "saves"
+ (se crea la primera vez que hace falta):
+     saves\four_swords_usa.sav          partidas 1, 2 y 3 (el guardado propio del cartucho)
+     saves\four_swords_usa.file4.sav    partida 4 (la cuarta que ofrece este programa)
+ La carpeta de tu ROM no se usa para guardar. Si arrancas el juego con
+ --save-path ARCHIVO.sav se usan ARCHIVO.sav y ARCHIVO.file4.sav. Si en la carpeta saves no
+ se puede escribir, la pagina Local lo dice y "Empezar" queda desactivado: mueve toda la
+ carpeta a un lugar con escritura.
+
+COMO COPIAR LAS CUATRO PARTIDAS
+ 1. Cierra el programa por completo.
+ 2. Copia la carpeta "saves" entera a un lugar seguro (contiene los dos archivos y cualquier
+    "*.before-repair*.sav").
+ 3. Para restaurar: cierra el programa y copia los archivos guardados de vuelta a "saves".
+
+OTROS ARCHIVOS JUNTO A LOS PROGRAMAS (se crean al ejecutar; se pueden borrar, salvo
+FourSwordsRecomp.exe y preparado.txt, que son el juego preparado: borrar cualquiera de los
+dos hace que Pedestal.exe lo prepare de nuevo)
+ rom.cfg (donde esta tu ROM), fsr_local_settings.ini y fsr_launcher_ui.ini (tus elecciones),
+ config.ini, keybinds.ini, launcher-window.ini, mods\, sessions\ y fsr_local_last.* (un
+ registro de cada sesion local). rom.cfg contiene la ruta de tu ROM y los registros rutas de
+ tu PC: no los envies sin mirarlos.
+
+Dentro de este paquete: docs\ (README, PLAYTEST), licenses\, herramientas\ (lo que crea el
+juego: el traductor de la ROM y un MinGW GCC recortado con ninja) y previo\ (piezas hechas
+de antemano). Alfa: espera asperezas.
