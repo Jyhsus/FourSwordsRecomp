@@ -1,0 +1,361 @@
+Subject: [PATCH] imgui: let a host draw its own header, pages and footer
+
+A game that wants its own front page and settings had no way to change them
+without forking the backend. launcher_backend_set_host_ui() takes optional
+callbacks: theme (per frame), extra fonts, a style pass, header, body, footer,
+and a closing notice. A callback that is not given, returns 0 or returns a
+negative footer height leaves the stock part in place, so hosts that do not
+call it see no change. With a host UI the CRT background is not drawn and the
+window keeps the host's minimum size. On views that show the host's header, the
+body, the stock panels and their containers are flattened, so arrows and the
+D-pad reach their controls directly.
+
+launcher_backend_request_play() is the stock PLAY button's action, which the
+footer now calls too, so a host page starts the game through the same checks.
+launcher_backend_browse_rom() is the stock "Browse For ROM" action (desktop
+file dialog or built-in browser, then verification) for a host's own button.
+
+Test hooks (LNG_SCRIPT): key: events reach Dear ImGui's SDL2 backend, which
+drops events that name no window, and "pad:" drives a virtual game controller.
+
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index e1a0bca..0654e3d 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -180,6 +180,15 @@ static void refresh_shader_presets() {
+ // volatile access cost is irrelevant.
+ const LauncherTheme* volatile g_th = nullptr;
+ 
++// launcher_backend.h: the host's own header, pages and footer, if any.
++static const LauncherHostUi* s_host_ui = nullptr;
++extern "C" void launcher_backend_set_host_ui(const LauncherHostUi* ui) {
++    s_host_ui = ui;
++}
++// Set while the view on screen has the host's header: its stock panels then
++// take part in that page's keyboard and pad navigation.
++static bool s_host_page = false;
++
+ namespace {
+ 
+ // ImGui coordinates are DPI-independent: the platform layer reports the window
+@@ -1511,6 +1520,7 @@ void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
+     merge_font_if_present(symbols_font_path, body, density, kSymbolRanges);
+     (void)emoji_font_path;
+ #endif
++    if (s_host_ui && s_host_ui->fonts) s_host_ui->fonts(s_host_ui->ctx, density);
+     /* Color emoji sprites ride in the same atlas as custom glyphs. They stay
+      * at LOGICAL resolution: a custom atlas rect draws at its texel size, so
+      * rendering them denser would make them bigger, not sharper. Correct size,
+@@ -1576,6 +1586,7 @@ void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
+     style.Colors[ImGuiCol_NavHighlight]    = col(th.focus_ring);
+ #endif
+     ImGui::GetStyle() = style;
++    if (s_host_ui && s_host_ui->style) s_host_ui->style(s_host_ui->ctx);
+ }
+ 
+ // ---- CRT / neon atmosphere (drawn with ImDrawList) ---------------------------
+@@ -1756,6 +1767,7 @@ bool begin_panel(const char* id, float logical_w = 0.0f, bool fill_h = false,
+                  bool no_scroll = false) {
+     ImGuiChildFlags flags = ImGuiChildFlags_Borders;
+     if (!fill_h) flags |= ImGuiChildFlags_AutoResizeY;
++    if (s_host_page) flags |= ImGuiChildFlags_NavFlattened;
+     // A fill-height card (e.g. GAME) must SCROLL when the window is too short —
+     // otherwise its folded-in content (SAVES) clips out of reach. Only the
+     // fixed-size settings cards, which are sized to fit, suppress the scrollbar
+@@ -1773,6 +1785,7 @@ void end_panel() { ImGui::EndChild(); }
+ // which reads as "dead space".
+ bool begin_container(const char* id, ImVec2 size, ImGuiChildFlags flags = ImGuiChildFlags_None,
+                      ImGuiWindowFlags wflags = 0) {
++    if (s_host_page) flags |= ImGuiChildFlags_NavFlattened;
+     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+     return ImGui::BeginChild(id, size, flags, wflags);
+ }
+@@ -12507,6 +12520,25 @@ const LauncherPanel kPanelRegistry[] = {
+ // running cursor) so it is pixel-identical on every view and the CTA's glow
+ // always has clearance below the divider — Settings has less body content, and
+ // a cursor-relative footer let the glow ride up into the rule.
++// The PLAY button's action. False, doing nothing, when it would be disabled.
++bool request_play(LauncherModel* m) {
++    const bool bios_block = launcher_model_bios_blocks_play(m);
++    if (!launcher_model_can_launch(m) && !bios_block) return false;
++    /* Prefer mismatch prompt over launch even if can_play races true. */
++    if (bios_block)
++        launcher_model_bios_play_prompt(m);
++    else if (!launcher_model_prepare_rom_patch(m)) {
++        /* The effective image could not be prepared. Send the user to
++         * the page that owns the patch selection instead of launching
++         * an image the runtime's identity gate would reject. */
++        if (m->rom_patch_supported && m->s.rom_patch_enabled)
++            launcher_model_set_view(m, LNG_VIEW_MODS);
++    } else {
++        request_mod_commit_launch(m);
++    }
++    return true;
++}
++
+ void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
+     const ImVec2 origin = ImGui::GetCursorScreenPos();
+     const float  fullw  = ImGui::GetContentRegionAvail().x;
+@@ -12796,18 +12828,7 @@ void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
+     const bool play_enabled = can_play || bios_block;
+     if (neon_cta("##play", ui_text(m->in_session ? "RESUME" : "PLAY"),
+                  ImVec2(play_w, play_h), play_enabled)) {
+-        /* Prefer mismatch prompt over launch even if can_play races true. */
+-        if (bios_block)
+-            launcher_model_bios_play_prompt(m);
+-        else if (!launcher_model_prepare_rom_patch(m)) {
+-            /* The effective image could not be prepared. Send the user to
+-             * the page that owns the patch selection instead of launching
+-             * an image the runtime's identity gate would reject. */
+-            if (m->rom_patch_supported && m->s.rom_patch_enabled)
+-                launcher_model_set_view(m, LNG_VIEW_MODS);
+-        } else {
+-            request_mod_commit_launch(m);
+-        }
++        request_play(m);
+     } else if (!play_enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+         const char* noun = m->rom_noun ? m->rom_noun : "ROM";
+         if (m->bios_name && launcher_model_bios_missing(m)) {
+@@ -14017,8 +14038,9 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     ImGuiViewport* vp = ImGui::GetMainViewport();
+     ImGui::SetNextWindowPos(vp->Pos);
+     ImGui::SetNextWindowSize(vp->Size);
+-    // CRT ground + scanlines behind everything.
+-    draw_crt_background(vp->Pos, vp->Size);
++    const LauncherHostUi* host = s_host_ui;
++    // CRT ground + scanlines behind everything; a host keeps its flat ground.
++    if (!host) draw_crt_background(vp->Pos, vp->Size);
+ 
+     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));   // let CRT show
+     ImGui::Begin("##launcher", nullptr,
+@@ -14048,6 +14070,8 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+         }
+     }
+ 
++    s_host_page = host && host->header && host->header(host->ctx, m, &th);
++    if (!s_host_page) {
+     // ---- Marquee header: brand · GAME TITLE · subtitle .......... [nav] ----
+     ImVec2 hp = ImGui::GetCursorScreenPos();
+     // Vertically center the brand mark against the two-line title block (game
+@@ -14189,13 +14213,22 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     }
+     ImGui::Dummy(ImVec2(0, px(12.0f)));
+     (void)hp;
++    }
+ 
+     // Body: fixed-height child that scrolls when content overflows, so nothing
+     // is ever clipped out of reach. The footer below stays fixed (in the fold).
+-    const float footer_h = px(92.0f);   // divider + clearance + CTA + its glow
++    const float host_footer =
++        (host && host->footer && host->footer_height)
++            ? host->footer_height(host->ctx, m) : -1.0f;
++    const float footer_h = px(host_footer >= 0.0f
++                                  ? host_footer
++                                  : 92.0f);   // divider + clearance + CTA + its glow
+     float body_h = ImGui::GetContentRegionAvail().y - footer_h;
+     if (body_h < px(80.0f)) body_h = px(80.0f);
++    // Flattened under a host's header (begin_container), so keyboard and pad
++    // move between header and body.
+     begin_container("body", ImVec2(0, body_h));
++    if (!(host && host->body && host->body(host->ctx, m, &th)))
+     switch (m->view) {
+         case LNG_VIEW_DASHBOARD:  draw_dashboard(m, th, logical_w); break;
+         case LNG_VIEW_SETTINGS:   draw_settings(m, th);             break;
+@@ -14210,7 +14243,8 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     }
+     end_container();
+ 
+-    draw_footer(m, th, footer_h);
++    if (host_footer >= 0.0f) host->footer(host->ctx, m, &th);
++    else draw_footer(m, th, footer_h);
+     if (launch_commit_pending()) {
+         /* PLAY queued a job in the footer. Finish this drawing stack without
+          * any later modal/provider/model callbacks; start only after return. */
+@@ -14596,6 +14630,21 @@ std::string asset(const char* rel) {
+ 
+ } // namespace
+ 
++extern "C" int launcher_backend_request_play(LauncherModel* m) {
++    return m && request_play(m) ? 1 : 0;
++}
++
++extern "C" void launcher_backend_browse_rom(LauncherModel* m, const char* title) {
++    if (!m) return;
++    const RomFilterSpec filter =
++        active_rom_filter(m, (const SystemProfile*)m->profile);
++    if (filter.patterns && filter.pattern_count > 0)
++        request_rom_picker(m, title, filter.patterns, filter.pattern_count,
++                           filter.desc, false);
++    else
++        request_rom_picker(m, title, NULL, 0, NULL, false);
++}
++
+ // ---- launcher_panels.h contract implementation -------------------------------
+ // The panel registry is defined above (kPanelRegistry, anonymous namespace) —
+ // only this backend's draw functions can populate it (they call ImGui::*), so
+@@ -14659,6 +14708,19 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+     std::atomic_signal_fence(std::memory_order_seq_cst);
+ #endif
+     g_th = th;
++    /* A host that draws its own pages edits a copy of the theme as it runs. */
++    const LauncherHostUi* host = s_host_ui;
++    LauncherTheme host_theme = *th;
++    if (host) {
++        if (host->theme) host->theme(host->ctx, &host_theme);
++        th = &host_theme;
++        g_th = th;
++        if (host->min_width > 0 && host->min_height > 0) {
++            const float s = p->input_scale > 0.0f ? p->input_scale : 1.0f;
++            SDL_SetWindowMinimumSize(p->window, (int)(host->min_width * s),
++                                     (int)(host->min_height * s));
++        }
++    }
+     LNG_ImplSDL_InitForOpenGL(p->window, p->gl);
+ #ifdef LNG_GLES2
+     ImGui_ImplOpenGL3_Init("#version 100");   // GLES 2 GLSL (host ANGLE backend)
+@@ -14857,6 +14919,8 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+         } while (SDL_PollEvent(&ev));
+ 
+         launcher_platform_refresh_metrics(p);
++        if (host && host->theme && host->theme(host->ctx, &host_theme))
++            applied_scale = 0.0f;   // restyle below
+         /* Also when a never-seen emoji was registered last frame: the atlas
+          * is static, so it is rebuilt once here, before NewFrame. */
+         if (applied_scale != p->display_scale || g_emoji_atlas_dirty) {
+@@ -15003,6 +15067,7 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+     }
+ 
+     launcher_boot_timing_mark("rui:action_requested");
++    if (host && host->closing) host->closing(host->ctx);
+     launcher_input_shutdown();
+     launcher_boot_timing_mark("rui:input_closed");
+     launcher_texture_free(&g_boxart);
+diff --git a/src/common/launcher_backend.h b/src/common/launcher_backend.h
+index 8e14ffe..2dd51e6 100644
+--- a/src/common/launcher_backend.h
++++ b/src/common/launcher_backend.h
+@@ -25,6 +25,39 @@ LngAction launcher_backend_run(LauncherPlatform* p,
+ // Human name of the compiled-in backend, for window titles / logs.
+ const char* launcher_backend_name(void);
+ 
++// Optional host presentation (Dear ImGui backend). A host with its own header,
++// pages or footer registers these before recomp_launcher_run_window(). Every
++// callback may be NULL, and one that returns 0 (or a negative height) leaves
++// the stock part in place. All run on the launcher's thread with its ImGui
++// context current. The struct must outlive the run; NULL restores stock.
++typedef struct LauncherHostUi {
++    void* ctx;
++    int   min_width, min_height;   // smallest window, logical units; 0 = none
++    // Before each frame. Edit the colours; nonzero rebuilds fonts and style.
++    int   (*theme)(void* ctx, LauncherTheme* theme);
++    // While the font atlas is built, to add fonts to ImGui::GetIO().Fonts.
++    void  (*fonts)(void* ctx, float raster_density);
++    // After the stock style is set, to adjust ImGui::GetStyle().
++    void  (*style)(void* ctx);
++    int   (*header)(void* ctx, LauncherModel* m, const LauncherTheme* th);
++    int   (*body)(void* ctx, LauncherModel* m, const LauncherTheme* th);
++    // Footer height for the current view, or negative for the stock footer.
++    float (*footer_height)(void* ctx, const LauncherModel* m);
++    void  (*footer)(void* ctx, LauncherModel* m, const LauncherTheme* th);
++    // The launcher is closing: release what was opened while it ran.
++    void  (*closing)(void* ctx);
++} LauncherHostUi;
++
++void launcher_backend_set_host_ui(const LauncherHostUi* ui);
++
++// What the stock PLAY button does: BIOS prompt, ROM patch, mod commit, launch.
++// Returns 0, doing nothing, when PLAY would be disabled.
++int launcher_backend_request_play(LauncherModel* m);
++
++// What the stock "Browse For ROM" button does: the desktop's file dialog, or the
++// launcher's own browser when that cannot run. The pick is then verified.
++void launcher_backend_browse_rom(LauncherModel* m, const char* title);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/common/launcher_debug.c b/src/common/launcher_debug.c
+index 65c1527..e690240 100644
+--- a/src/common/launcher_debug.c
++++ b/src/common/launcher_debug.c
+@@ -142,6 +142,8 @@ static void synth_key(LauncherPlatform* p, SDL_Keycode key) {
+     e.key.scancode = sc;
+     e.key.down = true;
+ #else
++    /* So does its SDL2 backend. */
++    e.key.windowID = p && p->window ? SDL_GetWindowID(p->window) : 0;
+     e.key.keysym.sym = key;
+     e.key.keysym.scancode = sc;
+     e.key.state = SDL_PRESSED;
+@@ -156,6 +158,44 @@ static void synth_key(LauncherPlatform* p, SDL_Keycode key) {
+     SDL_PushEvent(&e);
+ }
+ 
++#if !defined(LNG_SDL3)
++/* A virtual game controller, so scripts can check pad navigation with none
++ * connected: "pad:attach" or "pad:attach:<vid>/<pid>" (hexadecimal USB ids, so
++ * that SDL reports that maker's controller type), then "pad:<SDL button name>"
++ * (a, b, dpup, dpdown, dpleft, dpright, ...), which presses the button and
++ * releases it. */
++static SDL_Joystick* g_vpad = NULL;
++static int g_vpad_held = -1;
++
++static void vpad_command(const char* name) {
++    if (strncmp(name, "attach", 6) == 0 && (name[6] == '\0' || name[6] == ':')) {
++        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++        unsigned vendor = 0, product = 0;
++        if (name[6] == ':') sscanf(name + 7, "%x/%x", &vendor, &product);
++        SDL_VirtualJoystickDesc desc;
++        SDL_zero(desc);
++        desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
++        desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
++        desc.naxes = SDL_CONTROLLER_AXIS_MAX;
++        desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
++        desc.vendor_id = (Uint16)vendor;
++        desc.product_id = (Uint16)product;
++        const int index = SDL_JoystickAttachVirtualEx(&desc);
++        if (index >= 0) g_vpad = SDL_JoystickOpen(index);
++        if (!g_vpad) fprintf(stderr, "[dbg] virtual pad failed: %s\n", SDL_GetError());
++        return;
++    }
++    const SDL_GameControllerButton button = SDL_GameControllerGetButtonFromString(name);
++    if (!g_vpad || button == SDL_CONTROLLER_BUTTON_INVALID) {
++        fprintf(stderr, "[dbg] no virtual pad button: %s\n", name);
++        return;
++    }
++    SDL_JoystickSetVirtualButton(g_vpad, (int)button, 1);
++    g_vpad_held = (int)button;
++    g_wait_frames = 4;
++}
++#endif
++
+ static bool launcher_debug_step_impl(LauncherPlatform* p, LauncherModel* m) {
+     if (!g_active) return false;
+ 
+@@ -166,6 +206,15 @@ static bool launcher_debug_step_impl(LauncherPlatform* p, LauncherModel* m) {
+ 
+     if (g_wait_frames > 0) { --g_wait_frames; return false; }
+ 
++#if !defined(LNG_SDL3)
++    if (g_vpad_held >= 0) {
++        SDL_JoystickSetVirtualButton(g_vpad, g_vpad_held, 0);
++        g_vpad_held = -1;
++        g_wait_frames = 4;
++        return false;
++    }
++#endif
++
+     if (g_cmd_index >= g_cmd_count) {   // script exhausted -> exit
+         return true;
+     }
+@@ -238,6 +287,10 @@ static bool launcher_debug_step_impl(LauncherPlatform* p, LauncherModel* m) {
+         snprintf(e.text.text, sizeof(e.text.text), "%s", s_text);
+ #endif
+         SDL_PushEvent(&e);
++#if !defined(LNG_SDL3)
++    } else if (strncmp(c, "pad:", 4) == 0) {
++        vpad_command(c + 4);
++#endif
+     } else if (strncmp(c, "wait:", 5) == 0) {
+         g_wait_frames = atoi(c + 5);
+     } else if (strncmp(c, "shot:", 5) == 0) {

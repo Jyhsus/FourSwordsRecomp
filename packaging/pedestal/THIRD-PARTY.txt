@@ -1,0 +1,47 @@
+Third-party components / Componentes de terceros
+================================================
+Every licence below is included in full in this folder. Credits for the pictures and fonts
+that ship as files are in ASSETS-ATTRIBUTION.txt.
+
+Shipped as separate files
+-------------------------
+SDL2.dll                        SDL2, zlib licence                 SDL2-zlib.txt
+libgcc_s_seh-1.dll              GCC runtime, GPL-3.0 with the      libgcc_s-libstdc++-GPL-3.0.txt
+libstdc++-6.dll                 GCC Runtime Library Exception      libgcc_s-libstdc++-GCC-Runtime-Library-Exception.txt
+libwinpthread-1.dll             winpthreads (MinGW-w64)            libwinpthread-COPYING.txt
+assets\fonts\*, assets\img\*    see ASSETS-ATTRIBUTION.txt
+
+Tools that make the game (folder herramientas\, only in the option B package)
+--------------------------------------------------------------------------------
+herramientas\gba_recompile.exe  the ROM translator of this project (PolyForm Noncommercial 1.0.0)
+herramientas\mingw64\...        a trimmed GCC 16.2.0 / binutils 2.47 / MinGW-w64 14.0.0 and the DLLs they
+                                import (GMP, MPFR, MPC, ISL, zstd, zlib, libiconv, libintl), plus ninja 1.13.2.
+                                All are unmodified files of MSYS2's MinGW64 packages.
+  - licenses\TOOLS-PACKAGES.txt  every package: exact name, version, licence as MSYS2 records it,
+                                pacman's integrity check and the files of it that ship.
+  - licenses\tools-msys2\       licence texts MSYS2 ships for those packages.
+  - licenses\tools-extra\       texts MSYS2 does not ship (GMP, MPFR, MPC, ISL) and a note on
+                                default-manifest.o (public domain, no text).
+  - SOURCE-OFFER.txt            where the corresponding source, patches and build recipes are
+                                (published in the same release: Pedestal-fuentes-win64.zip).
+
+Compiled into FourSwordsRecomp.exe
+----------------------------------
+FourSwordsRecomp                PolyForm Noncommercial 1.0.0       FourSwordsRecomp-PolyForm-Noncommercial-1.0.0.txt
+gbarecomp (recompiler runtime)  PolyForm Noncommercial 1.0.0       gbarecomp-PolyForm-Noncommercial-1.0.0.txt
+recomp-ui (launcher UI)         MIT                                recomp-ui-MIT.txt
+arm-recomp-core                 MIT                                arm-recomp-core-MIT.txt
+rbengine                        MIT                                rbengine-MIT.txt
+recomp-net                      MIT                                recomp-net-MIT.txt
+Dear ImGui                      MIT                                dear-imgui-MIT.txt
+Replacement GBA BIOS            MIT (Cult of GBA)                  replacement-BIOS-cultofgba-MIT.txt
+                                                                   replacement-BIOS-cultofgba-LICENSE-MIT.txt
+tinyfiledialogs                 zlib                               tinyfiledialogs-zlib.txt
+stb_image, stb_truetype,        MIT or public domain (your choice) stb-MIT-or-public-domain.txt
+stb_image_write
+gl_core_3_1                     a generated OpenGL function loader; its files carry no
+                                separate licence text.
+
+Not included: the ROM and the Nintendo BIOS. The pictures of the players are read from your own
+ROM while the program runs and are not saved. (FourSwordsRecomp.exe is produced from your kind of
+cartridge by recompilation: see docs\README.md.)

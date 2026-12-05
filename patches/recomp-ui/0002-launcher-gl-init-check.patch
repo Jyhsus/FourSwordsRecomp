@@ -1,0 +1,106 @@
+Subject: [PATCH] imgui: stop with a notice when the OpenGL backend cannot start
+
+launcher_backend_run() ignored the value returned by ImGui_ImplOpenGL3_Init().
+When the loader cannot get OpenGL 3 from the window (no graphics driver, a
+virtual machine: software GDI renderer, OpenGL 1.1), the next texture load calls
+a function that was never loaded and the program dies with 0xC0000005.
+
+Now the failure is logged with the renderer and version, the host is told through
+the new optional LauncherHostUi.gl_failed callback (a host shows the notice in its
+own language; without one the launcher shows a plain English message box), the
+closing callback runs, the SDL backend and the ImGui context are released, and
+the launcher returns LNG_ACTION_QUIT before any texture is loaded.
+launcher_backend_gl_failed() tells the host that the quit was this failure, so it
+can exit with an error code. A host that sets nothing sees only the message box
+instead of a crash. Applies on top of 0001.
+---
+--- a/src/common/launcher_backend.h
++++ b/src/common/launcher_backend.h
+@@ -46,10 +46,21 @@
+     void  (*footer)(void* ctx, LauncherModel* m, const LauncherTheme* th);
+     // The launcher is closing: release what was opened while it ran.
+     void  (*closing)(void* ctx);
++    // The OpenGL backend could not start (Dear ImGui's loader failed, so the
++    // window has no usable OpenGL 3). `detail` names the renderer and version,
++    // or is empty. Show the player a notice here, in the host's language; the
++    // launcher then closes without loading any texture and returns
++    // LNG_ACTION_QUIT. NULL: the launcher shows a plain English notice itself.
++    void  (*gl_failed)(void* ctx, const char* detail);
+ } LauncherHostUi;
+ 
+ void launcher_backend_set_host_ui(const LauncherHostUi* ui);
+ 
++// Nonzero when the last launcher_backend_run() ended because the OpenGL backend
++// could not start (not because the player quit). Lets the host exit with an
++// error code instead of 0.
++int launcher_backend_gl_failed(void);
++
+ // What the stock PLAY button does: BIOS prompt, ROM patch, mod commit, launch.
+ // Returns 0, doing nothing, when PLAY would be disabled.
+ int launcher_backend_request_play(LauncherModel* m);
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -185,6 +185,23 @@
+ extern "C" void launcher_backend_set_host_ui(const LauncherHostUi* ui) {
+     s_host_ui = ui;
+ }
++// Set when ImGui_ImplOpenGL3_Init() fails; see launcher_backend_run().
++static int s_gl_failed = 0;
++extern "C" int launcher_backend_gl_failed(void) { return s_gl_failed; }
++
++// "<renderer>, OpenGL <version>" of the current context, read through
++// SDL_GL_GetProcAddress because the loader that just failed is not usable.
++static std::string gl_describe() {
++    typedef const unsigned char* (*GetStringFn)(unsigned int);
++    GetStringFn get = reinterpret_cast<GetStringFn>(SDL_GL_GetProcAddress("glGetString"));
++    if (!get) return std::string();
++    const char* renderer = reinterpret_cast<const char*>(get(0x1F01));   // GL_RENDERER
++    const char* version = reinterpret_cast<const char*>(get(0x1F02));    // GL_VERSION
++    std::string out = renderer ? renderer : "?";
++    out += ", OpenGL ";
++    out += version ? version : "?";
++    return out;
++}
+ // Set while the view on screen has the host's header: its stock panels then
+ // take part in that page's keyboard and pad navigation.
+ static bool s_host_page = false;
+@@ -14723,10 +14740,37 @@
+     }
+     LNG_ImplSDL_InitForOpenGL(p->window, p->gl);
+ #ifdef LNG_GLES2
+-    ImGui_ImplOpenGL3_Init("#version 100");   // GLES 2 GLSL (host ANGLE backend)
++    const bool gl_ready = ImGui_ImplOpenGL3_Init("#version 100");   // GLES 2 GLSL (host ANGLE backend)
+ #else
+-    ImGui_ImplOpenGL3_Init("#version 330");
++    const bool gl_ready = ImGui_ImplOpenGL3_Init("#version 330");
+ #endif
++    if (!gl_ready) {
++        /* The loader could not get OpenGL 3 from this window (a PC without a
++         * graphics driver, a virtual machine). Every texture load below would
++         * call a function that was never loaded and crash (0xC0000005), so stop
++         * here: log it, tell the player, and close without drawing a frame. The
++         * OpenGL backend left no data behind, so only the SDL side and the
++         * ImGui context are released. */
++        const std::string detail = gl_describe();
++        fprintf(stderr, "[launcher] OpenGL backend failed to start (%s); the launcher cannot open\n",
++                detail.empty() ? "renderer unknown" : detail.c_str());
++        s_gl_failed = 1;
++        if (host && host->gl_failed) {
++            host->gl_failed(host->ctx, detail.c_str());
++        } else {
++            const std::string text =
++                "The launcher needs OpenGL 3.3 and this computer does not provide it. "
++                "Install or update the graphics driver and try again." +
++                (detail.empty() ? std::string() : "\n\nDetected: " + detail);
++            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenGL not available", text.c_str(), nullptr);
++        }
++        if (host && host->closing) host->closing(host->ctx);
++        LNG_ImplSDL_Shutdown();
++        ImGui::DestroyContext();
++        m->action = LNG_ACTION_QUIT;
++        return LNG_ACTION_QUIT;
++    }
++    s_gl_failed = 0;
+     launcher_boot_timing_mark("rui:imgui_gl_ready");
+ 
+     // Box art: per-game path from the ABI when given (multi-variant repos

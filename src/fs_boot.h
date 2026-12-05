@@ -13,13 +13,21 @@
 namespace gbarecomp { struct GbaInstance; }
 
 namespace fsr {
+// set_boot_slot(): boot the file each GBA's system block names (local
+// multiplayer gives every GBA its own; docs/DESIGN.md section 10).
+constexpr int kBootSavedFile = 3;
+
 // Boot straight into file slot 0-2 (-1 = show file select). Call before
 // run_game(); applies to every virtual GBA.
 void set_boot_slot(int slot);
 
 // True when the last run_game() ended because the player quit Four Swords
-// (only with a boot slot set). Cleared by set_boot_slot().
+// (only with a boot slot set) or asked to go back to the launcher. Cleared by
+// set_boot_slot().
 bool quit_to_menu();
+
+// The player asked to go back to the launcher: local play's pause menu.
+void request_quit_to_menu();
 
 // Called for every virtual GBA a netplay/local-co-op session creates.
 void setup_netplay_instance(gbarecomp::GbaInstance& instance);

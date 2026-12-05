@@ -1,0 +1,34 @@
+Credits for the fonts and pictures in assets\ / Creditos de las fuentes e imagenes de assets\
+=============================================================================================
+These files are used by the launcher's interface. They are distributed unmodified by this
+program (the fonts are merged in memory into one UI font when it runs). Full licence texts are
+in this folder.
+
+assets\fonts\LatoLatin-Regular.ttf, LatoLatin-Bold.ttf
+    Lato 2.015, Latin subset.
+    Copyright (c) 2010-2015, Lukasz Dziedzic (dziedzic@typoland.com), with Reserved Font Name "Lato".
+    Licence: SIL Open Font License 1.1 -> font-Lato-OFL-1.1.txt
+    The files match lato-regular.ttf and lato-bold.ttf of the LatoLatin webfont package
+    (https://github.com/hakger/latolatin-webfont, commit 4a7162e18a6a01f2ce87dec05c4e4605d8167eb6),
+    as recorded in upstream-fonts-NOTICE.md.
+
+assets\fonts\NotoSansSymbols2-Regular.ttf
+    Noto Sans Symbols 2. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols).
+    Licence: SIL Open Font License 1.1 -> font-NotoSansSymbols2-OFL-1.1.txt
+
+assets\fonts\OpenMoji-black-glyf.ttf
+    OpenMoji - the open-source emoji and icon project (https://openmoji.org).
+    Copyright (c) OpenMoji Project.
+    Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+    -> font-OpenMoji-CC-BY-SA-4.0.txt (the full legal code).
+    Used as an emoji fallback; the file is not changed. The licence of this font applies to it
+    and to any adapted version of it, not to the rest of the program.
+
+assets\img\flags.png
+    A 26x26 sprite sheet of country flags rendered from Noto Color Emoji.
+    Copyright 2013 Google LLC; the Noto Project Authors.
+    Licence: SIL Open Font License 1.1 -> flags.png-NotoColorEmoji-OFL-1.1.txt
+    (upstream-images-NOTICE.md records how the sheet was made).
+
+Not included: brand_mark, pad_gba and verdict_ok/warn/bad/none (.tga). No page of this launcher uses them
+(tested), so they are left out of this package until their origin is confirmed.

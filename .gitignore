@@ -10,6 +10,11 @@ roms/
 bios.cfg
 rom.cfg
 
+# The one BIOS image in the repository: the MIT replacement, not Nintendo's
+# (third_party/cultofgba_bios/PROVENANCE.md). Its recompiled code is local.
+!third_party/cultofgba_bios/bios.bin
+generated_bios_open/
+
 # ── Saves ─────────────────────────────────────────────────────────────
 saves/
 *.sav
@@ -21,9 +26,14 @@ saves/
 generated/*
 !generated/README.md
 
+# ── Local-only work and evidence: never commit or distribute ─────────
+# It holds material derived from the game, test executables included.
+/local/
+
 # ── Build output ──────────────────────────────────────────────────────
 build/
 build-*/
+!/.claude/skills/build-project/
 out/
 *.obj
 *.o
@@ -49,6 +59,8 @@ diagnostics/
 # ── Local overrides / IDE / OS ───────────────────────────────────────
 *.local.toml
 *.local.ini
+keybinds.ini
+.claude/settings.local.json
 .vscode/
 .idea/
 .vs/
@@ -57,3 +69,6 @@ diagnostics/
 Thumbs.db
 __pycache__/
 *.pyc
+
+# Local session handoff
+/.claude/HANDOFF.local.md

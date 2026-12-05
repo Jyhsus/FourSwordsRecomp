@@ -1,0 +1,159 @@
+Subject: [PATCH] runtime: let a game build its BIOS into the program
+
+A game may link the recompiled code of a freely licensed replacement BIOS
+instead of the player's retail dump. The runtime still asked for a BIOS file:
+it resolved one (cache, dialog), the launcher showed the BIOS row and required
+the retail hash, and the netplay launch route (which local multiplayer also
+uses) refused any other image.
+
+RunOptions::builtin_bios / builtin_bios_size give the runtime the image that
+matches the linked code. When set, no BIOS file is asked for, read or
+remembered: --bios, [bios].path and bios.cfg are not used, the launcher gets
+no BIOS capability, and the launch route accepts the built-in image. Without
+it the behaviour is unchanged. GbaBios::load_from_memory() is added.
+
+The online runner (multiplayer_runner.cpp) is not changed and still requires
+the retail image.
+
+Used by FourSwordsRecomp so that the player supplies only the ROM.
+
+---
+diff --git a/src/gba/gba_bios.h b/src/gba/gba_bios.h
+--- a/src/gba/gba_bios.h
++++ b/src/gba/gba_bios.h
+@@ -41,6 +41,11 @@
+                         const std::string& expected_sha1,
+                         std::string* err);
+ 
++    // Load an image that is already in memory (one built into the program).
++    // `size` must be kSize. No hash is expected; sha1_hex() is still set.
++    bool load_from_memory(const uint8_t* data, std::size_t size,
++                          std::string* err);
++
+     // True if a valid BIOS image is loaded.
+     bool loaded() const { return loaded_; }
+ 
+diff --git a/src/gba/gba_bios.cpp b/src/gba/gba_bios.cpp
+--- a/src/gba/gba_bios.cpp
++++ b/src/gba/gba_bios.cpp
+@@ -56,6 +56,23 @@
+     return true;
+ }
+ 
++bool GbaBios::load_from_memory(const uint8_t* data, std::size_t size,
++                               std::string* err) {
++    loaded_ = false;
++    sha1_hex_.clear();
++    if (!data || size != kSize) {
++        if (err) {
++            *err = "BIOS size mismatch: expected " + std::to_string(kSize) +
++                   " bytes, got " + std::to_string(data ? size : 0);
++        }
++        return false;
++    }
++    std::memcpy(bytes_.data(), data, kSize);
++    sha1_hex_ = sha1(bytes_.data(), kSize).hex();
++    loaded_ = true;
++    return true;
++}
++
+ uint8_t GbaBios::read8(uint32_t off) const {
+     if (!loaded_ || off >= kSize) return 0;
+     return bytes_[off];
+diff --git a/src/runtime/runtime.h b/src/runtime/runtime.h
+--- a/src/runtime/runtime.h
++++ b/src/runtime/runtime.h
+@@ -48,6 +48,13 @@
+ struct RunOptions {
+     // Optional adapter installed by games that link gbarecomp_netplay.
+     std::shared_ptr<GbaNetplayLaunch> netplay;
++    // A BIOS image built into the program, the one whose recompiled code is
++    // linked (a freely licensed replacement). When set, no BIOS file is asked
++    // for, read or remembered: --bios, [bios].path, bios.cfg and the
++    // launcher's BIOS row do not apply. The online runner still requires the
++    // retail image.
++    const std::uint8_t* builtin_bios      = nullptr;
++    std::size_t         builtin_bios_size = 0;
+     const char*   builtin_game_name = nullptr;
+     const char*   builtin_rom_sha1  = nullptr;
+     std::uint32_t builtin_rom_crc32 = 0;
+diff --git a/src/runtime/runtime.cpp b/src/runtime/runtime.cpp
+--- a/src/runtime/runtime.cpp
++++ b/src/runtime/runtime.cpp
+@@ -1453,7 +1453,13 @@
+     // without a CLI argument. CRC32 + SHA-1 mismatch is a soft warning
+     // so the user can boot with an uncatalogued region/revision; wrong
+     // size is a hard fail (see asset_picker.cpp).
+-    {
++    if (opts.builtin_bios) {
++        // The image is part of the program: no file, no picker, no cache.
++        if (!args.bios.empty())
++            std::fputs("[gbarecomp:runtime] this build has its own BIOS; "
++                       "the BIOS path is not used\n", stderr);
++        args.bios.clear();
++    } else {
+         AssetSpec spec;
+         spec.display_name   = "GBA BIOS";
+         spec.dialog_filter  = "GBA BIOS (*.bin;*.BIN)\0*.bin;*.BIN\0"
+@@ -1525,7 +1531,9 @@
+     // empty expected hash here so a non-canonical-but-warned dump
+     // doesn't trip a hard fail in the loader.
+     gba::GbaBios bios;
+-    if (!bios.load_from_file(args.bios, std::string{}, &err)) {
++    if (opts.builtin_bios
++            ? !bios.load_from_memory(opts.builtin_bios, opts.builtin_bios_size, &err)
++            : !bios.load_from_file(args.bios, std::string{}, &err)) {
+         std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
+         return 1;
+     }
+@@ -1560,7 +1568,7 @@
+         try {
+             if (!opts.netplay->run || !opts.builtin_rom_sha1 ||
+                 rom_sha1!=lower_ascii(opts.builtin_rom_sha1) ||
+-                bios.sha1_hex()!=gba::GbaBios::kExpectedSha1)
++                (!opts.builtin_bios && bios.sha1_hex()!=gba::GbaBios::kExpectedSha1))
+                 throw std::runtime_error("netplay requires this build's original ROM and retail BIOS");
+             GbaNetplayBoot boot;
+             boot.bios=&bios; boot.rom=&rom; boot.expected_rom_sha1=opts.builtin_rom_sha1;
+diff --git a/src/runtime/launcher_seam.h b/src/runtime/launcher_seam.h
+--- a/src/runtime/launcher_seam.h
++++ b/src/runtime/launcher_seam.h
+@@ -734,7 +734,9 @@
+         };
+     seed_rom = normalize_cached_path(seed_rom, rom_cfg);
+     seed_bios = normalize_cached_path(seed_bios, bios_cfg);
+-    if ((seed_rom.empty() || seed_bios.empty()) &&
++    // A built-in BIOS leaves nothing to choose: no cached or configured path.
++    if (opts.builtin_bios) seed_bios.clear();
++    if ((seed_rom.empty() || (seed_bios.empty() && !opts.builtin_bios)) &&
+         opts.launcher_game_config && opts.launcher_game_config[0]) {
+         // Packaged builds put game.toml beside the executable. Development
+         // builds commonly keep it one directory above build/.
+@@ -760,7 +762,7 @@
+             if (seed_rom.empty())
+                 seed_rom = config_relative_path(
+                     toml_path_value(toml, "rom", "path"));
+-            if (seed_bios.empty())
++            if (seed_bios.empty() && !opts.builtin_bios)
+                 seed_bios = config_relative_path(
+                     toml_path_value(toml, "bios", "path"));
+         }
+@@ -861,7 +863,8 @@
+     gi.assist_fast_forward_min = 2;
+     gi.assist_fast_forward_max = 10;
+     gi.boxart_path = opts.launcher_boxart;   // NULL => default assets/img/boxart.tga
+-    gi.bios_verify = &gbarecomp_seam::verify_retail_gba_bios;
++    if (opts.builtin_bios) gi.has_bios = 0;   // hides the BIOS row and its gate
++    else gi.bios_verify = &gbarecomp_seam::verify_retail_gba_bios;
+     gi.rom_patch_supported =
+         opts.launcher_enable_rom_patches && !rom_patch_cache_dir.empty();
+     gi.rom_patch_note = opts.launcher_rom_patch_note;
+@@ -978,7 +981,7 @@
+             ls.rom_patch_source_path[0]
+                 ? ls.rom_patch_source_path : picked_rom);
+     }
+-    if (ls.bios_path[0]) {
++    if (ls.bios_path[0] && !opts.builtin_bios) {
+         args.push_back("--bios");
+         args.push_back(ls.bios_path);
+         write_single_line(bios_cfg, ls.bios_path);
