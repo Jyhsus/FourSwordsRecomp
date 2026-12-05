@@ -1,16 +1,16 @@
 # Pedestal
 
-**Local multiplayer for 2 to 4 players on one PC: *The Legend of Zelda: Four Swords*, natively recompiled (the FourSwordsRecomp project).**
+**Local multiplayer for 2 to 4 players on one PC: *The Legend of Zelda: Four Swords*, natively recompiled.**
 
 *🇪🇸 Leer en español: [README.es.md](README.es.md)*
 
 <p align="center">
 
-## ⬇️ [Download for Windows](https://github.com/Jyhsus/FourSwordsRecomp/releases/download/v0.0.1-alpha/Pedestal-win64.zip)
+## ⬇️ [Download for Windows](https://github.com/Jyhsus/Pedestal/releases/download/v0.0.1-alpha/Pedestal-win64.zip)
 
 `Pedestal-win64.zip` · v0.0.1-alpha (pre-release) · 40.3 MiB · Windows 64-bit
 
-[Release page and notes](https://github.com/Jyhsus/FourSwordsRecomp/releases/tag/v0.0.1-alpha)
+[Release page and notes](https://github.com/Jyhsus/Pedestal/releases/tag/v0.0.1-alpha)
 
 </p>
 
@@ -40,7 +40,7 @@
 
 ## First start, with your own ROM (Windows)
 
-1. Download [`Pedestal-win64.zip`](https://github.com/Jyhsus/FourSwordsRecomp/releases/download/v0.0.1-alpha/Pedestal-win64.zip)
+1. Download [`Pedestal-win64.zip`](https://github.com/Jyhsus/Pedestal/releases/download/v0.0.1-alpha/Pedestal-win64.zip)
    (SHA-256 `81958eaab6df0429f1009d15a340cc37cc93213bccdc36648f713517e969900e`) and extract **all of it** into an empty folder where you can write (not "Program Files").
 2. Open **`Pedestal.exe`**.
 3. Go to **Local play** and press "Choose ROM…": pick your **US ROM of *The Legend of Zelda: A Link to the Past & Four Swords*** (code `AZLE`, an unzipped `.gba`, SHA-1 `a272055abbbf6c26b0cd54c87395d01699589161`; details in [baserom.md](baserom.md)). Your ROM is read in place, never copied or changed.
@@ -49,7 +49,7 @@
 
 No GBA BIOS file is needed: a freely licensed replacement is built into the program. The ZIP's `READ-ME-FIRST.txt` explains where your saves are kept and how to back them up.
 
-The ZIP contains **no game**: no ROM, no Nintendo BIOS, no code generated from the game, no pictures or sound from it. It does carry free tools from MSYS2 (GCC, binutils, MinGW-w64 and libraries) that make the game on your PC; their licences are in `licenses/` and the source is in the release's second file, [`Pedestal-fuentes-win64.zip`](https://github.com/Jyhsus/FourSwordsRecomp/releases/download/v0.0.1-alpha/Pedestal-fuentes-win64.zip) (327.8 MiB, SHA-256 `e52ede86175a6bb6fb4b99f638796859c2768d5eff6d6c16f8e826260f1ab4b1`; not needed to play). `SOURCE-OFFER.txt` explains it.
+The ZIP contains **no game**: no ROM, no Nintendo BIOS, no code generated from the game, no pictures or sound from it. It does carry free tools from MSYS2 (GCC, binutils, MinGW-w64 and libraries) that make the game on your PC; their licences are in `licenses/` and the source is in the release's second file, [`Pedestal-fuentes-win64.zip`](https://github.com/Jyhsus/Pedestal/releases/download/v0.0.1-alpha/Pedestal-fuentes-win64.zip) (327.8 MiB, SHA-256 `e52ede86175a6bb6fb4b99f638796859c2768d5eff6d6c16f8e826260f1ab4b1`; not needed to play). `SOURCE-OFFER.txt` explains it.
 
 ## Guides and documents
 
@@ -133,8 +133,8 @@ pacman -S --needed mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake mingw-w64-x
 ```
 
 ```powershell
-git clone --recurse-submodules https://github.com/Jyhsus/FourSwordsRecomp.git
-cd FourSwordsRecomp
+git clone --recurse-submodules https://github.com/Jyhsus/Pedestal.git
+cd Pedestal
 # Local engine patches, in this order; CMake stops if one is missing
 # (see patches/README.md)
 git -C gbarecomp apply ../patches/gbarecomp/0001-runtime-request-quit.patch
