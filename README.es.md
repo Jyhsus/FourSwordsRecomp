@@ -1,14 +1,16 @@
-# FourSwordsRecomp — Pedestal
+# Pedestal
 
-**Juega a *The Legend of Zelda: Four Swords* en tu PC, de 2 a 4 jugadores en el mismo ordenador — una recompilación nativa del juego de GBA, solo, sin *A Link to the Past*.**
+**Multijugador local de 2 a 4 jugadores en un mismo PC: *The Legend of Zelda: Four Swords*, recompilado de forma nativa (el proyecto FourSwordsRecomp).**
 
 *🇬🇧 Read in English: [README.md](README.md)*
 
 <p align="center">
 
-### ⬇️ [Descargar Pedestal para Windows — v0.0.1-alpha](https://github.com/Jyhsus/FourSwordsRecomp/releases/tag/v0.0.1-alpha)
+## ⬇️ [Descargar para Windows](https://github.com/Jyhsus/FourSwordsRecomp/releases/download/v0.0.1-alpha/Pedestal-win64.zip)
 
-[`Pedestal-win64.zip`](https://github.com/Jyhsus/FourSwordsRecomp/releases/download/v0.0.1-alpha/Pedestal-win64.zip) · 40,3 MiB · Windows de 64 bits · pre-release
+`Pedestal-win64.zip` · v0.0.1-alpha (pre-release) · 40,3 MiB · Windows de 64 bits
+
+[Página de la release y notas](https://github.com/Jyhsus/FourSwordsRecomp/releases/tag/v0.0.1-alpha)
 
 </p>
 
