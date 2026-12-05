@@ -1,6 +1,6 @@
 # Pedestal
 
-**Multijugador local de 2 a 4 jugadores en un mismo PC: *The Legend of Zelda: Four Swords*, recompilado de forma nativa (el proyecto FourSwordsRecomp).**
+**Multijugador local de 2 a 4 jugadores en un mismo PC: *The Legend of Zelda: Four Swords*, recompilado de forma nativa.**
 
 *🇬🇧 Read in English: [README.md](README.md)*
 
